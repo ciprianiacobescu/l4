@@ -294,11 +294,12 @@ def _answer_edit_section(ctx: PromptContext) -> str:
     listing = "\n".join(f"- {one_line(test)} ({one_line(question)})" for test, question in ctx.answer_edits)
     return (
         "# Existing tests this answer lets you correct\n"
-        f"The answer to {by} says that a test your own earlier red steps wrote for this task is wrong. Change each of "
-        "these tests in place so that it asserts what the answer says and still fails against the current code, by an "
-        "assertion or with the stub's NotImplementedError. Do not add a copy under a new name and leave the wrong test "
-        "as it is, and do not delete or rename one. Every other existing test stays as it is, and so does a helper, "
-        "fixture or constant that one of them also reads:\n"
+        f"The answer to {by} names the file of these tests, which your own earlier red steps wrote for this task. You "
+        "may correct, in place, those of them that the answer says are wrong; change only what the answer asks for, "
+        "and leave the other listed tests as they are. A corrected test must still fail against the current code, by "
+        "an assertion or with the stub's NotImplementedError. Do not add a copy under a new name and leave the wrong "
+        "test as it is, and do not delete or rename one. Every other existing test stays as it is, and so does a "
+        "helper, fixture or constant that one of them also reads:\n"
         + data_block("existing tests this answer lets you correct", listing)
     )
 

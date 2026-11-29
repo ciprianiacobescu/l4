@@ -23,6 +23,9 @@ def test_the_section_lists_each_test_with_its_question_and_says_to_change_in_pla
     assert "Q-002" in body and "Q-003" in body
     assert "in place" in body and "not add a copy" in body and "new name" in body
     assert "Every other existing test stays as it is" in body
+    assert "names the file of these tests" in body  # the answer names the file, not each test
+    assert "those of them that the answer says are wrong" in body and "change only what the answer asks for" in body
+    assert "says that a test" not in body and "every listed test" not in body  # no claim that all are wrong
     assert body.count("<l4:data") == 1 and body.count("</l4:data>") == 1  # the names are data
     for test, question in EDITS:
         assert f"\n- {test} ({question})\n" in body
