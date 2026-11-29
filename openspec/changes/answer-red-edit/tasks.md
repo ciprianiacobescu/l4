@@ -15,7 +15,7 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
 
 ## 1. A run records an answer before it acts on it (L4-QMD-012, D1)
 
-- [ ] 1.1 Tests first, in a new `tests/unit/orchestrator/test_answer_recorded.py`: SCN-QMD-32 (a merge of an answer commit
+- [x] 1.1 Tests first, in a new `tests/unit/orchestrator/test_answer_recorded.py`: SCN-QMD-32 (a merge of an answer commit
   appends `question.answered` after `push.merged` and before the next `task.started`; the mirror sync of the push sets
   no `l4:needs-answers`; a second application writes nothing; the next start writes nothing), SCN-QMD-33 (the loop of
   the unit records before it selects), SCN-QMD-34 (a fix unit's answer is `question.answered{fix_unit}`, folded as
