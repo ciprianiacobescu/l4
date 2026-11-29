@@ -30,7 +30,7 @@ from l4.verifier.ladder import _red_green
 
 from ..verifier._integrity_helpers import new_repo
 from ._own_red_helpers import A1, A2, A3, A4, ev, git_of, red_commit, two_steps
-from .conftest import HEADER, KNOWN, KNOWN_TEST, STUB, TESTS, green_step, red_step, result
+from .conftest import HEADER, KNOWN, KNOWN_TEST, STUB, TESTS, UNKNOWN, UNKNOWN_TEST, green_step, red_step, result
 
 TASK = Task("1.1", "1.1", "1.1 Add `apply_discount`", False, " ", 0, 3, 3)
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -208,6 +208,31 @@ def test_a_window_ends_in_its_own_context(steps):  # SCN-IMP-676
     assert required(steps.repo, edit, {A4}, {A1, A2, A4}).ids == {A1, A2, A4}
 
 
+def test_the_old_ids_of_a_changed_parametrisation_are_not_expected_by_the_verifier():  # SCN-IMP-673
+    old, new = "tests.test_widget::test_a1[old]", "tests.test_widget::test_a1[new]"
+    events = [
+        ev(1, "task.red_ok", task="A", tests=[old, A2]),
+        ev(
+            2,
+            "tests.superseded",
+            task="A",
+            tests=[new, A2],
+            vanished=[old],
+            criteria=[],
+            reason="answer",
+            question="Q-001",
+            base="b" * 40,
+        ),
+        ev(3, "task.red_ok", task="A", tests=[new, A2]),
+    ]
+    expected = set(_red_green(events))
+    assert expected == {new, A2}  # the corrected ids stay expected, the old one is not
+    assert judge_test_gate(0, report(**{new: "passed", A2: "passed"}), expected) == (True, "")
+    without = set(_red_green([events[0], events[2]]))  # no record: `expected tests missing`
+    ok, why = judge_test_gate(0, report(**{new: "passed", A2: "passed"}), without)
+    assert not ok and "expected tests missing" in why and old in why
+
+
 # ---- the bench: two red steps of one task, then green ----
 
 
@@ -301,6 +326,24 @@ def test_a_test_a_person_removed_is_dropped_named_and_recorded_once(make_bench):
     expected = set(_red_green(read_ledger(bench.wb.ref.path).events))
     assert expected == {KNOWN_ID, MORE_ID}
     assert judge_test_gate(0, report(**{KNOWN_ID: "passed", MORE_ID: "passed"}), expected) == (True, "")
+
+
+def test_a_test_that_the_red_step_itself_moved_is_dropped_not_required(make_bench):  # SCN-IMP-666
+    moved = Step(  # the same definition in another file: a move (L4-IMP-047), the old id is gone from the report
+        writes={TEST_FILE: HEADER + KNOWN_TEST, "tests/test_moved.py": HEADER + UNKNOWN_TEST},
+        structured=result("red", criteria_ids=[UNKNOWN]),
+    )
+    bench = make_bench([red_step(), moved, green_step()])
+    red1 = run_red(bench.wb, TASK, attempt=1)
+    assert red1.status == "ok", red1.reason
+    red = run_red(bench.wb, TASK, attempt=2)
+    assert red.status == "ok", red.reason
+    assert red.new_ids == {"tests.test_moved::test_unknown_code"}
+    assert red.dropped == (UNKNOWN_ID,) and red.required == {KNOWN_ID, *red.new_ids}
+    assert red.earlier == {KNOWN_ID: red1.sha}
+    done = run_green(bench.wb, TASK, red, attempt=1)
+    assert done.status == "ok", done.reason
+    assert [e["tests"] for e in bench.events("tests.superseded") if e["reason"] == "removed"] == [[UNKNOWN_ID]]
 
 
 def test_a_resumed_red_requires_the_same_ids_and_holds_none_in_its_base(make_bench):  # SCN-IMP-667
