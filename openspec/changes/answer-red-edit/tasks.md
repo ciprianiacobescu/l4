@@ -85,7 +85,7 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
   `tests.superseded{reason: "answer", base, vanished}` in `record_superseded`;
   `_PREEXISTING_ADVICE` names the exception. Run `test_red_answer_edit.py`, then `test_tdd_red.py`,
   `test_red_preexisting_tests.py`, `test_named_tests.py`, `test_named_tests_trace.py` and `test_tdd_red_targeted.py`.
-- [ ] 2.7 Tests first, in `tests/unit/implementer/test_prompt.py` and a new `tests/unit/implementer/test_prompt_red_answer.py`
+- [x] 2.7 Tests first, in `tests/unit/implementer/test_prompt.py` and a new `tests/unit/implementer/test_prompt_red_answer.py`
   (SCN-IMP-663 and SCN-IMP-664: the section for Python tests, its data block of one bounded line per test, the question, no section without a grant or for a file of another language; the
   versions read `contract@13+red@15`), then add `_answer_edit_section` and `PromptContext.answer_edits`
   (`src/l4/implementer/prompt.py`, passed by `tdd._prompt`), the rule text of `templates/red.md` (version 15), run

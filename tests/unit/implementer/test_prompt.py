@@ -46,7 +46,7 @@ def test_rendered_prompt_hash_and_template_version():
     assert rendered.sha256 == hashlib.sha256(rendered.text.encode("utf-8")).hexdigest()
     assert rendered.template_version == "contract@13+green@7"
     assert rendered.sources == ("proposal.md", "specs/pricing/spec.md")
-    assert render_prompt("red", ctx()).template_version == "contract@13+red@14"
+    assert render_prompt("red", ctx()).template_version == "contract@13+red@15"
     assert render_prompt("red", ctx()).sha256 != rendered.sha256
 
 
@@ -310,7 +310,7 @@ def test_a_task_without_requirement_links_keeps_the_openspec_wording():
         "that this task's requirement names.\n" in text
     )
     task_and_criteria = text[text.index("# Task 1.1") : text.index("# Phase")]
-    assert "_Requirements:" not in task_and_criteria  # red@14 names the line itself, in its own rules
+    assert "_Requirements:" not in task_and_criteria  # red@15 names the line itself, in its own rules
 
 
 # -- live M1.5 P3 (job 5528): the red prompt must say where browser tests live (m1.x fix F5)
@@ -462,7 +462,7 @@ def test_without_a_force_item_the_block_is_unchanged():
 
 # The rendered prompts of the default context before the change: the sections below are additions only.
 TODAYS_SHA = {
-    "red": "cc13caa6b5acb195780e978d64181b690e4ebfcbef065d83f88cef36c62d805e",
+    "red": "3e09188fca31cc86c3e52923205bdcf04e3dc2790eae9ddf5c845ae380d3e533",
     "green": "c6753e5b96c70069bc7f45d81643f44a153faafab8cdcadb4517437692d851a3",
     "single": "a78ac8d1177bf1f35e4278a739760c037b64c17df024d3aedc05845c3e2bd289",
 }
@@ -515,7 +515,7 @@ def test_the_red_prompt_lists_the_existing_tests_the_task_changes_in_place():  #
     assert "write new tests for the criteria no listed test traces:\n<l4:data" in text
     assert "\n- tests/test_registry.py::test_registry_lists_all\n" in text
     assert "- tests/test_g.py::TestG::test_a" in text
-    assert 'a test listed under "Existing tests this task changes in place" is the one exception.' in text
+    assert 'a test listed under "Existing tests this task changes in place" is an exception' in text
     assert "Leave every other existing test as it is:" in text
 
 

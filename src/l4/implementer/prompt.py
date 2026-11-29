@@ -86,6 +86,9 @@ class PromptContext:
     named_existing: tuple[str, ...] = ()  # red only (L4-IMP-082): `path::name` of the existing tests red may change
     # red only (L4-IMP-089): (token as written, why) of the names the task text uses that no test was found for
     named_kept: tuple[tuple[str, str], ...] = ()
+    # red only (L4-IMP-123): (`path::Class::name`, question id) of the task's own earlier red tests that a person's
+    # answer lets red correct in place; Python only, so no test of another language is ever listed
+    answer_edits: tuple[tuple[str, str], ...] = ()
     stale_tests: tuple[str, ...] = ()
     stale_changes: tuple[Mapping[str, Any], ...] = ()
     # kiro-prompt-context: the unit's sources as read (`sources` is converted when this is empty), the project
@@ -284,6 +287,22 @@ def _named_section(ctx: PromptContext) -> str:
     return "\n".join(parts)
 
 
+def _answer_edit_section(ctx: PromptContext) -> str:
+    """The own tests of this task that a person's answer lets red correct in place (L4-IMP-123). Their names come from
+    the repository: a data block, one bounded line each (L4-SEC-003)."""
+    by = ", ".join(sorted({one_line(question) for _, question in ctx.answer_edits}))
+    listing = "\n".join(f"- {one_line(test)} ({one_line(question)})" for test, question in ctx.answer_edits)
+    return (
+        "# Existing tests this answer lets you correct\n"
+        f"The answer to {by} says that a test your own earlier red steps wrote for this task is wrong. Change each of "
+        "these tests in place so that it asserts what the answer says and still fails against the current code, by an "
+        "assertion or with the stub's NotImplementedError. Do not add a copy under a new name and leave the wrong test "
+        "as it is, and do not delete or rename one. Every other existing test stays as it is, and so does a helper, "
+        "fixture or constant that one of them also reads:\n"
+        + data_block("existing tests this answer lets you correct", listing)
+    )
+
+
 CI_JOB_LINE = (
     "This task answers the repository CI job `{job}`. The gates here may not show that failure. If they do not, do "
     "not guess a change they cannot check: say so in notes_for_verifier and name the file and the change a person "
@@ -384,6 +403,8 @@ def render_prompt(role: Role, ctx: PromptContext) -> RenderedPrompt:
         )
     if role == "red" and (ctx.named_existing or ctx.named_kept):
         after.append(_named_section(ctx))
+    if role == "red" and ctx.answer_edits:
+        after.append(_answer_edit_section(ctx))
     if role == "red" and ctx.stale_tests:
         after.append(_stale_section(ctx))
     if repairing:

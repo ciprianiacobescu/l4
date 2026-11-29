@@ -1008,6 +1008,7 @@ def _prompt(
     repair: Sequence[str] = (),
     carried: NearPass | None = None,
     *,
+    answer_edit: AnswerEdit | None = None,
     browser_tests: Sequence[str] = (),
     failing: str = "",
     retake_tests: bool = False,
@@ -1048,6 +1049,7 @@ def _prompt(
         stale_tests=tuple(sorted(stale.tests)) if stale else (), stale_changes=tuple(stale.changes) if stale else (),
         named_existing=named_listing(named) if named else (),
         named_kept=named.kept if named else (),
+        answer_edits=answer_edit.listing() if answer_edit is not None and role == "red" else (),
         data_blocks=(
             *((("answered questions", answers.text),) if answers.text else ()),
             *((("lessons", lessons.block),) if lessons.block else ()),
@@ -1154,6 +1156,7 @@ def agent_step(
     unfreeze: Unfreeze | None = None, *, adds_tests: bool = False, stale: StaleTests | None = None,
     ci_job: str | None = None, named: NamedTests | None = None, repair: Sequence[str] = (),
     carry: NearPass | None = None, browser_tests: Sequence[str] = (), failing: str = "", retake_tests: bool = False,
+    answer_edit: AnswerEdit | None = None,
 ) -> StepOutcome:  # fmt: skip
     """Run the implementer once in the agent sandbox, put protected paths back, and read its result. Raises
     `RoleLimit` when the agent says it is out of quota or logged out. `carry`: a near pass (L4-IMP-100) whose changes
@@ -1191,6 +1194,7 @@ def agent_step(
             browser_tests=browser_tests,
             failing=failing,
             retake_tests=retake_tests,
+            answer_edit=answer_edit,
         )
         wb.publish_prompt(published, prompt)
         # L4-IMP-019: a prompt-contract adapter hands over the object as written; the harness alone validates it
@@ -1369,6 +1373,7 @@ def step_or_replay(
     unfreeze: Unfreeze | None = None, *, adds_tests: bool = False, stale: StaleTests | None = None,
     ci_job: str | None = None, named: NamedTests | None = None, repair: Sequence[str] = (),
     carry: NearPass | None = None, browser_tests: Sequence[str] = (), failing: str = "", retake_tests: bool = False,
+    answer_edit: AnswerEdit | None = None,
 ) -> StepOutcome:  # fmt: skip
     """The step of `role`: an agent step, or, when a person accepted the question that held this step, the saved step
     replayed without an agent (L4-IMP-065). A saved step that cannot be replayed is a hold with a new question. A
@@ -1397,6 +1402,7 @@ def step_or_replay(
             browser_tests=browser_tests,
             failing=failing,
             retake_tests=retake_tests,
+            answer_edit=answer_edit,
         )
     drop_near_pass(wb, task.key, attempt, carry, "replay")  # a found step to replay, refused or not, comes first
     if isinstance(found, Refused):
@@ -1832,7 +1838,7 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
             "task.red_unfrozen", task=task.key, question=g.question, answer_sha256=g.digest, by=g.by,
             paths=list(g.paths), tests=list(g.ids), kept=[{"path": p, "why": why} for p, why in g.kept],
         )  # fmt: skip
-    step = step_or_replay(wb, "red", task, attempt, previous_failure, stale=stale, named=listed)
+    step = step_or_replay(wb, "red", task, attempt, previous_failure, stale=stale, named=listed, answer_edit=grant)
     if step.kind != "ok":
         wb.discard_changes()
         return _red_exit(step)

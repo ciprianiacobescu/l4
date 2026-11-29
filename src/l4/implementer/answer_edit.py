@@ -65,6 +65,14 @@ class AnswerEdit:
     def files(self) -> tuple[str, ...]:
         return tuple(sorted({p for g in self.opened for p in g.paths}))
 
+    def listing(self) -> tuple[tuple[str, str], ...]:
+        """`(path::Class::name, question)` for each granted test, the first answer that grants it."""
+        seen: dict[str, str] = {}
+        for g in self.opened:
+            for path, name in g.tests:
+                seen.setdefault(f"{path}::{name.replace('.', '::')}", g.question)
+        return tuple(seen.items())
+
     @property
     def question(self) -> str | None:
         return ", ".join(g.question for g in self.opened) or None

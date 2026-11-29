@@ -119,6 +119,14 @@ def after(bench, mark: int, kind: str) -> list[dict]:
     return [e for e in map(json.loads, lines(bench)[mark:]) if e["type"] == kind]
 
 
+def prompt_of(bench, stem: str) -> str:
+    """The red prompt of the step `stem` (`<task>-red-<attempt>`) as the agent was sent it."""
+    return bench.wb.agent_log_paths(stem)[1].with_suffix(".prompt.md").read_text()
+
+
+HEADING = "# Existing tests this answer lets you correct"
+
+
 def tamper(bench) -> list[dict]:
     return [e for e in bench.events("guard.test_tamper") if e.get("rule") == "pre-existing test"]
 
@@ -161,6 +169,9 @@ def test_three_own_tests_are_corrected_in_place_and_green_passes(make_bench):  #
     assert len(granted["answer_sha256"]) == 64
     order = kinds(bench)[mark:]
     assert order.index("task.red_unfrozen") < order.index("prompt.rendered")  # before the agent runs
+    prompt = prompt_of(bench, "1.1-red-2")  # SCN-IMP-663: the three tests and the question, no copy
+    assert HEADING in prompt and "Q-001" in prompt and "- tests/test_widget.py::test_a1 (Q-001)" in prompt
+    assert HEADING not in prompt_of(bench, "1.1-red-1")
     assert tamper(bench) == []
     [record] = superseded(bench)
     assert record["tests"] == three and record["vanished"] == [] and record["base"] == base
@@ -206,6 +217,7 @@ def test_a_test_of_the_unit_base_stays_protected_beside_the_grant(make_bench):  
         "red changed tests that existed before this step: tests/test_pricing.py::test_total_adds_prices ("
     )
     assert "test_a1" not in out.reason  # the granted test is not named
+    assert HEADING.removeprefix("# ") in out.excerpt  # the advice of the rejection names the exception (SCN-IMP-663)
     [event] = [e for e in after(bench, mark, "guard.test_tamper") if e["rule"] == "pre-existing test"]
     assert event["phase"] == "red" and event["action"] == "rejected" and event["path"] == BASE_TEST
     assert after(bench, mark, "tests.superseded") == [] and bench.wb.head() == head  # nothing committed
@@ -402,6 +414,7 @@ def test_a_typescript_test_file_gets_no_grant(make_bench):  # SCN-IMP-664
     out = run_red(bench.wb, TASK, attempt=2)
     assert out.status == "failed" and not out.reason.startswith("red changed tests that existed")
     assert bench.events("task.red_unfrozen") == [] and superseded(bench) == []
+    assert HEADING not in prompt_of(bench, "1.1-red-2")
 
 
 # ---- SCN-IMP-673: a changed parametrisation ----
