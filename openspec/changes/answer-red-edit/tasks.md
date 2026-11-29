@@ -1,6 +1,6 @@
-Read `design.md` first (D1-D7, "Open decisions"). Requirements: L4-QMD-012, L4-IMP-123, L4-IMP-124, and the amendments of
+Read `design.md` first (D1-D7 and the decisions of the orchestrator). Requirements: L4-QMD-012, L4-IMP-123, L4-IMP-124, and the amendments of
 L4-IMP-002, L4-IMP-015, L4-IMP-048, L4-IMP-082, L4-VER-032, L4-QMD-008, L4-QMD-009, L4-QMD-011, L4-RACE-001
-(`docs/SPEC.md`); scenarios SCN-QMD-32..38, SCN-IMP-653..669, SCN-VER-432..433 (the deltas under `specs/`: `answer-red-edit/` holds the new
+(`docs/SPEC.md`); scenarios SCN-QMD-32..38, SCN-IMP-653..671, SCN-VER-432..433 (the deltas under `specs/`: `answer-red-edit/` holds the new
 requirements, the other folders the amendments).
 Order: group 1 (R1), then 2 (R2), then 3 (R3). R3 without R1 and R2 halts the consumer's case (the earlier red tests are
 frozen and the answer is unrecorded), so group 3 is never released alone. Run single test files only
@@ -41,10 +41,11 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
 ## 2. A person's answer lets red correct its own earlier tests (L4-IMP-123, D2-D4, D7)
 
 - [ ] 2.1 Tests first, in a new `tests/unit/implementer/test_own_red.py` (pure functions over a list of `LedgerEvent` and a
-  git repository): `window` (SCN-IMP-660: after `task.done`, `tasks.reopened`, `unit.retried`, `unit.restarted`; a red
+  git repository): `window` (SCN-IMP-660 and SCN-IMP-670: ends at `task.done` and `tasks.reopened` only, a `unit.retried`, `unit.resumed` and
+  `unit.restarted` do not end it; a red
   commit that is not an ancestor; another `fix_unit`; a `task.red_ok` with no `task.red_committed`, found by the trailer
   and the first parent), `red_ids` (a record of reason `stale` removes, `named_by_task` and `answer` do not, a later
-  `task.red_ok` adds again: SCN-IMP-668 cases 7 and 8), `own_tests` (Python tests present at HEAD and absent at the unit's
+  `task.red_ok` adds again: SCN-IMP-668 cases 5 and 6), `own_tests` (tests of every language, found by AST name or by report id and file, present at HEAD and absent at the unit's
   base; no base commit known: none; a test of another language: none). Run it and see the tests fail.
 - [ ] 2.2 Then add `src/l4/implementer/own_red.py` (`window`, `red_ids`, `own_tests`; the ancestry rule of
   `earlier_red.py`, reused not copied) and make `ladder._red_green` (`src/l4/verifier/ladder.py`) call `red_ids` with
@@ -53,8 +54,8 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
   the same grants as before (the table of `test_unfreeze.py` runs against both), and `red_grant` (SCN-IMP-653, 659: a
   recorded `by: human` answer that names the file grants; no record, an edited text, `answered-by-clarifier`, a
   delegate's accept, `verdict` or `harness`, a question that does not hold the task, a file the answer does not name, an
-  `accepted` that the question does not name: no grant; `by: agent` grants; more than 3 files; the cap of 5 shared with
-  `named_tests`: SCN-IMP-661). Run it and see the tests fail.
+  `accepted` that the question does not name: no grant; `by: agent` grants; more than 3 files; no count cap, and the
+  tests of `named_tests` keep their cap of 5: SCN-IMP-661). Run it and see the tests fail.
 - [ ] 2.4 Then split the eligibility part of `unfrozen()` (`src/l4/implementer/unfreeze.py`) into `eligible_answers`, keep
   `unfrozen()`'s output byte for byte, and add `src/l4/implementer/answer_edit.py` (`red_grant(wb, task, base_report)
   -> AnswerEdit`, with the granted `(path, name)` pairs, the files, the question, the digest, the actor and `kept`).
@@ -64,8 +65,9 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
   then `task.red_ok` with the three ids, no `guard.test_tamper`), SCN-IMP-654 (a helper only they read), SCN-IMP-655,
   656, 657 (rejected with today's reason, nothing recorded; a helper a base test also reads; a statement every test
   reaches), SCN-IMP-658 (a corrected test that passes: `new tests passed before implementation`; a `TypeError`), SCN-IMP-659,
-  SCN-IMP-661 (a deletion, a rename with another body, the sixth test), SCN-IMP-662 (a fix unit's context), SCN-IMP-664
-  (a TypeScript file: nothing), and a step that only corrects granted tests is not a `no new test` step. Run it and see
+  SCN-IMP-661 (a deletion, a rename with another body, nine tests corrected with one answer), SCN-IMP-671 (a base test and
+  another task's test beside them stay refused), SCN-IMP-662 (a fix unit's context), SCN-IMP-664
+  (a TypeScript file: the grant is recorded and listed, nothing is exempted or counted), and a step that only corrects granted tests is not a `no new test` step. Run it and see
   the tests fail.
 - [ ] 2.6 Then in `src/l4/implementer/tdd.py`: `split_answered(found, grant)` beside `split_named` (the listed tests that are
   granted and `changed`, and the rest); use it in `refuse_tampering` and in the late `still_rejected` check of
@@ -74,7 +76,7 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
   `_PREEXISTING_ADVICE` names the exception. Run `test_red_answer_edit.py`, then `test_tdd_red.py`,
   `test_red_preexisting_tests.py`, `test_named_tests.py`, `test_named_tests_trace.py` and `test_tdd_red_targeted.py`.
 - [ ] 2.7 Tests first, in `tests/unit/implementer/test_prompt.py` and a new `tests/unit/implementer/test_prompt_red_answer.py`
-  (SCN-IMP-663: the section, its data block of one bounded line per test, the question, no section without a grant; the
+  (SCN-IMP-663 and SCN-IMP-664: the section for a Python and for a TypeScript test, its data block of one bounded line per test, the question, no section without a grant; the
   versions read `contract@13+red@15`), then add `_answer_edit_section` and `PromptContext.answer_edits`
   (`src/l4/implementer/prompt.py`, passed by `tdd._prompt`), the rule text of `templates/red.md` (version 15), run
   `uv run python -m l4.templatelock --write`, and change the pinned `red@14` to `red@15` in `test_prompt.py`,
@@ -85,7 +87,7 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
 - [ ] 3.1 Tests first, in a new `tests/unit/implementer/test_green_earlier_red.py`: SCN-IMP-665 (an earlier step's failing
   test fails green with the reason text and the hint; `task.earlier_red`), SCN-IMP-666 (an id that the red commit's own report lacks is
   dropped and named: a person's removal and the red step's own move), SCN-IMP-667 (`resume_red` rebuilds `required` from the checkpoint's report, and the rebuilt base does not hold the
-  earlier ids as failing), SCN-IMP-668, SCN-IMP-669 (`_undiscriminating` reads the union), a task with one red step is judged as
+  earlier ids as failing), SCN-IMP-668, SCN-IMP-669 (`_undiscriminating` reads the union), SCN-IMP-670 (a retry, a resume and a restart do not end the window), a task with one red step is judged as
   before (`green_failures` with no `earlier` gives today's text), and `loop._hung_frozen` for an earlier step's test.
   Run it and see the tests fail.
 - [ ] 3.2 Then `RedOutcome.required` and `RedOutcome.earlier` (`src/l4/implementer/tdd.py`), filled by `run_red` after the
@@ -109,11 +111,11 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
 ## 5. Docs
 
 - [ ] 5.1 Tests first, in a new `tests/unit/docs/test_answer_red_edit_docs.py` (the shape of `test_red_check_targeted_docs.py`):
-  `docs/SPEC.md` holds L4-QMD-012, L4-IMP-123, L4-IMP-124, the scenarios SCN-QMD-32..38, SCN-IMP-653..669 and
+  `docs/SPEC.md` holds L4-QMD-012, L4-IMP-123, L4-IMP-124, the scenarios SCN-QMD-32..38, SCN-IMP-653..671 and
   SCN-VER-432..433, change-table row 147, `red@15` in the three template scenarios, and no `red template's version SHALL
   be 13`; `CHANGELOG.md` has an `## Unreleased` section above the newest release with the entries below.
 - [ ] 5.2 Then check the text against the code that groups 1 to 4 left: the event fields of the ledger records paragraph,
-  the names in row 147, the cap, and the window events. `docs/runbook.md`: add to the paragraph on answering questions that a
+  the names in row 147 and the window events. `docs/runbook.md`: add to the paragraph on answering questions that a
   person's answer to a wrong red test of the task is applied in place in the same run, and that a task whose earlier red
   test still fails ends green with a reason that names it. Run `uv run --frozen python scripts/check_spec.py
   docs/SPEC.md`, `openspec validate answer-red-edit --strict`, `uv run --frozen ruff check .`, and the docs test.

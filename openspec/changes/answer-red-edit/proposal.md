@@ -24,7 +24,7 @@ read in the ledger or in the code; [I] means inferred.
 
 The replay also showed what red had to change: in the first ledger a helper that three tests read (the guard said `what it
 uses in this file changed`), in the second the bodies of nine tests in one file [V]. The first is the case of
-SCN-IMP-654; the second is longer than the cap of 5 that L4-IMP-082 sets (see `design.md`, open decision 2).
+SCN-IMP-654; the second is SCN-IMP-661 (nine tests, one answer, no cap).
 
 ## What Changes
 
@@ -34,11 +34,13 @@ SCN-IMP-654; the second is longer than the cap of 5 that L4-IMP-082 sets (see `d
   label and `l4 status` then read one state in the run.
 - **R2, L4-IMP-123, amends L4-IMP-048, L4-IMP-082, L4-IMP-015, L4-VER-032.** When a person's answer (the grants of
   L4-IMP-015) names a test file, red changes in place, in that file, the tests that earlier red steps of the same task
-  wrote and that the unit's base does not hold, and the helpers only those tests read. Everything else stays protected. A
+  wrote and that the unit's base does not hold, and the helpers only those tests read (no count cap). Everything else stays protected. A
   corrected test must fail by assertion, counts as a test of the step, joins `task.red_ok.tests`, and is recorded as
   `tests.superseded{reason: "answer"}`, which the verifier allows and lists. The red prompt says so, and the red
   template goes from 14 to 15 (L4-IMP-082 still says 13; the file says 14).
-- **R3, L4-IMP-124, amends L4-IMP-002 green (b).** Green requires every red test of the task's window (the ids of its
+  The red prompt lists the own tests that the answer lets red correct for every language; the exemption and the counting
+  are Python-only (only the Python guard exists).
+- **R3, L4-IMP-124, amends L4-IMP-002 green (b).** Green requires every red test of the task's window (it ends at the task's `task.done` and at `tasks.reopened`; the ids of its
   earlier red steps too, less the superseded ones, and less a test that no longer exists), and names the earlier step's
   tests in its reason. `resume_red` rebuilds the same set, and the test-at-red check of corrected tests reads it.
 
@@ -66,7 +68,7 @@ L4-IMP-048; `named-tests`: L4-IMP-082; `freeze-named-paths`: L4-IMP-015; `verifi
 the new requirements:
 
 - L4-IMP-002 (the red and green paragraphs), L4-IMP-015 (red reads the same answers), L4-IMP-048 (a third exemption),
-  L4-IMP-082 (the template version that SPEC states, and the cap that R2 shares), L4-VER-032 (a record of reason
+  L4-IMP-082 (the template version that SPEC states), L4-VER-032 (a record of reason
   `answer` is allowed, listed and expected).
 - L4-QMD-008, L4-QMD-009, L4-QMD-011 and L4-RACE-001: where the text says that "the next run records" an answer.
 - The ledger records paragraph of 12.1 and change-table row 147; `CHANGELOG.md`.

@@ -80,7 +80,7 @@ copied: the second function exists today and the move only gives it a second cal
   reads the file the selection uses. When it recorded something it calls `answers_recorded()` (existing: a mirror sync
   once, when the open questions changed). A fix unit's loop is unchanged.
 - The answered set is `is_answered`, the selection's own predicate. D1 adds no second predicate and no actor filter:
-  see "Open decisions" for the brief's scenario of a model's answer.
+  a model's answer is recorded with its real actor and frees its task (decision 1 below).
 - `reenter` also appends `question.override` and `question.unsubmitted_answer`. Mid-run they have the same meaning as at
   the start, and nothing reads `Reentry.overrides` but the event itself [V, no reader in `src/l4`], so no new action
   is needed. A consumed answer that was edited gets `question.override` and, as at the start, no grant.
@@ -101,10 +101,12 @@ own test. The same actors open green and red; a delegate's accept and `answered-
 `accepted` needs the question itself to name the file, as in green, so a clarifier suggestion cannot widen it. At most 3
 files per question, as `MAX_PATHS_PER_QUESTION`.
 
-The own tests come from `own_red.own_tests(wb, task)` (new): the red ids of the window (D5) that are Python tests of a
-file in `tdd.test_globs` (`names_test_id` maps an id to `(path, name)` of the AST), present in that file at HEAD and
-absent at `unit_base_commit(...)`. No base commit known: no own test (fail closed). The cap is the one of L4-IMP-082:
-`MAX_NAMED_TESTS` counts the tests of `named_tests` and the granted tests together, first in path and name order.
+The own tests come from `own_red.own_tests(wb, task)` (new): the red ids of the window (D5) that are in a file of
+`tdd.test_globs`, present in that file at HEAD and absent at `unit_base_commit(...)`. A Python test is matched by
+`names_test_id` to `(path, name)` of the AST; a test of another language by its report id and `file_of_id`. No base commit
+known: no own test (fail closed). There is no cap of this grant (decision 2 below): `MAX_NAMED_TESTS` keeps counting the tests
+of `named_tests` only. The exemption of D3 and the counting of D4 read the Python tests of the grant; the prompt section of D7
+and `task.red_unfrozen` read all of them.
 
 ### D3. The comparison is unchanged; the grant decides what it may list (L4-IMP-123)
 
@@ -130,7 +132,8 @@ does for the other reasons, and `task.red_unfrozen` is emitted next to `named_te
 ### D5. One window, read by R2, R3 and `resume_red` (L4-IMP-124)
 
 `own_red.window(events, task, fix_unit)` (new, pure) returns the `task.red_ok` events of the task and context after the
-newest `task.done` of that task and context, `tasks.reopened` that names it, `unit.retried` or `unit.restarted`.
+newest `task.done` of that task and context and `tasks.reopened` that names it. A `unit.retried`, `unit.resumed` or
+`unit.restarted` does not end it (decision 3 below).
 `deadline.window` cannot be used: `task.red_committed` resets it. `own_red.red_ids(events, ...)` folds the ids in ledger
 order as `ladder._red_green` does (a record of reason `stale` removes earlier ids, `named_by_task` and `answer` remove
 none, a later `task.red_ok` adds again), and `ladder._red_green` is changed to call the same function with the same
@@ -182,15 +185,15 @@ leads to has a working unfreeze for an earlier step's file.
   `blocked`, a person must answer and green changes the file under L4-IMP-015. That is the intended path (a fix unit
   cannot change a test), and it costs a question. R3 alone, without R1 and R2, would have halted the consumer's case: the
   old tests are frozen and the answer unrecorded. The tasks are ordered R1, R2, R3 and ship in one release.
-- **The window ends at `unit.retried` and `unit.restarted`.** After a person's retry, an earlier red test that is still
-  wrong is no longer required, which brings the old gap back for that task. The brief names retry and restart;
-  `unit.resumed` is not in the window. Keeping retry out of the window is safer and costs nothing [I]: an id whose test a
-  person removed is dropped by the existence rule anyway. See "Open decisions".
-- **The cap of 5.** A grant covers at most five own tests, shared with L4-IMP-082, in path and name order. The second
-  ledger held nine own tests in one file; with the cap its case is refused with `more than 5 tests`, and the
-  agent must correct them over two answers or the person raises the cap. See "Open decisions".
-- **Python only.** The guard that R2 relaxes reads Python. For another language an in-place edit of a failing test is not
-  refused today, and a step that only edits is a `no new test` step; R2 does not change that, and R3 does apply.
+- **The window outlives a retry.** An earlier red test that is still wrong stays required after a person's retry or
+  resume, as long as its red commit is in HEAD. A person who wants such a test gone removes it in a commit: the existence
+  rule then drops the id.
+- **No cap on the grant.** An answer that names a file lets red correct every own test in it. The set is bounded by what
+  this task's own red steps recorded there, and a base test or another task's test in the file stays refused
+  (SCN-IMP-671).
+- **Python only exemption.** The guard that R2 relaxes reads Python. For another language an in-place edit of a failing
+  test is not refused today, and a step that only edits is a `no new test` step; the prompt section tells the agent to
+  edit in place, and R3 applies, but nothing is exempted or counted for it.
 - **A grant is a person's trust.** A corrected test is judged like a new one (it must fail by assertion; green must make it
   pass; the test-at-red check applies to green's own corrections), but a person's answer that names the wrong file
   lets red change that file's own-task tests. The grant is limited to tests this task's red steps wrote.
@@ -198,21 +201,23 @@ leads to has a working unfreeze for an earlier step's file.
 - **A record that no push carried** (a failed push) is not published (L4-RACE-002) and is written again at the next
   start; a grant made in the failed run stays on the runner.
 
-## Open decisions (the brief and the code differ, or the code does not settle it)
+## Decisions of the orchestrator on the points that the brief and the code left open
 
-1. *A model's answer where only a person may answer.* The brief asks for "not recorded, not treated as answered, task
-   not restarted". The code records every answered question with its real actor and the selection frees its tasks
-   (L4-QMD-005: `answered-by-clarifier` unblocks by design). This change keeps the code's rule (D1) and gives the
-   grant a person-only reading (L4-IMP-123). Options: keep (as written); or add an actor gate to `holds`, which touches
-   the planner, the delegate pass and the dry run and changes L4-QMD-005.
-2. *The cap.* Shared with L4-IMP-082 as the brief says (5). The second ledger corrected nine tests in one file, so with the
-   cap that sequence is still refused (SCN-IMP-661) and needs two answers. Options: keep; a separate larger cap for own
-   tests; no cap (the set is bounded by what this task's red steps wrote).
-3. *Retry in the window.* As the brief says: `unit.retried` and `unit.restarted` end the window. Option: `unit.restarted`
-   only (a restart replaces the branch, so the ancestry rule alone also drops the ids); `deadline.RESETS` also lists
-   `unit.resumed`, which the brief does not.
-4. *Delegate and agent actors for red.* The grant follows `unfrozen()`: `by: human` or `by: agent` (an agent that the
-   project allowed, L4-QMD-009); never the delegate. Option: person only.
+1. *A model's answer.* The recording rule is unchanged: it records every answered question with its real actor, and the
+   selection frees its tasks (L4-QMD-005: `answered-by-clarifier` unblocks by design). There is no actor gate in `holds`.
+   The R2 grant opens only for the actors that `unfrozen()` accepts (4 below).
+2. *The cap.* An own test that an answer lets red correct is no named test: it does not count toward the cap of 5 of
+   L4-IMP-082 and has no count cap of its own. The set is already bounded to the tests that this task's own red steps
+   recorded in the files that the answers name (at most 3 files per question). A nine-test file is corrected with one answer.
+3. *The window* ends only at the task's `task.done` and at `tasks.reopened` for the task. A retry, a resume and a restart do
+   not end it, because the earlier red commits are still in HEAD, so their tests stay this task's red tests for R2 and for
+   R3 (ending the window at a retry would bring the old gap back for that task). A restart that puts the unit on a new
+   branch needs no event: the ancestry rule drops the ids whose red commit is no longer an ancestor of HEAD.
+4. *Actors.* The grant follows `unfrozen()`: `by: human` or `by: agent` (an agent that the project allowed, L4-QMD-009),
+   never the delegate or the clarifier.
+5. *Languages.* The harness exemption and the counting of R2 are Python-only, because only the Python guard exists. The red
+   prompt section that lists the tests the answer lets red correct, and R3, apply to every language; a step that only edits
+   a test of another language is still a `no new test` step (L4-IMP-089), which this change does not change.
 
 ## Not in this change
 
@@ -221,5 +226,6 @@ leads to has a working unfreeze for an earlier step's file.
   correct instead.
 - Refreshing the index row of `questions.md` outside `_LINT_PHASES` (cosmetic: the labels and `l4 status` fold the ledger).
 - A fix unit editing its parent's or an earlier fix unit's red tests.
-- R2 for a language other than Python, and a corrected test that only a helper outside the test file changes.
-- A gate on the actor of a recorded answer in the selection (open decision 1).
+- The exemption and the counting of R2 for a language other than Python, and a corrected test that only a helper outside the
+  test file changes.
+- A gate on the actor of a recorded answer in the selection (decision 1).
