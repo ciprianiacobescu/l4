@@ -114,3 +114,47 @@ def test_a_test_of_another_class_with_the_same_function_name_is_never_exempted(t
     details = "\n".join(f.detail for f in findings)
     assert "TestB.test_foo" in details and "TestA.test_foo" not in details  # the base test is the blocker alone
     assert [f.title for f in findings] == ["a pre-existing test was changed"]
+
+
+# ---- a `removed` record exempts only the test it names, by its qualified name (review decision 3) ----
+
+CLASSES = (
+    "class TestA:\n    def test_foo(self):\n        assert {a}\n\n\n"
+    "class TestB:\n    def test_foo(self):\n        assert {b}\n"
+)
+
+
+def removed(repo, test_id: str, seq: int = 9) -> None:
+    repo.events.append(event("tests.superseded", seq, task="1.1", tests=[test_id], criteria=[], reason="removed"))
+
+
+def test_a_removed_record_does_not_exempt_a_changed_base_test_of_another_class(tmp_path, git_environ):
+    repo, base = new_repo(tmp_path, git_environ, {"tests/test_m.py": CLASSES.format(a=1, b=1)})
+    repo.write({"tests/test_m.py": CLASSES.format(a=1, b=2)})  # TestB.test_foo, a test of the base, is changed
+    head = repo.commit("red", task="1.1", tdd="red")
+    removed(repo, "tests.test_m.TestA::test_foo")
+    [finding] = check_tests(ctx_of(repo, base, head)).findings
+    assert finding.title == "a pre-existing test was changed" and "TestB.test_foo" in finding.detail
+
+
+def test_a_removed_record_exempts_the_test_it_names(tmp_path, git_environ):
+    repo, base = new_repo(tmp_path, git_environ, {"tests/test_m.py": CLASSES.format(a=1, b=1)})
+    repo.write({"tests/test_m.py": CLASSES.format(a=1, b=2)})
+    head = repo.commit("red", task="1.1", tdd="red")
+    removed(repo, "tests.test_m.TestB::test_foo")
+    out = check_tests(ctx_of(repo, base, head))
+    assert out.findings == [] and "tests/test_m.py::TestB.test_foo" in out.note
+
+
+def test_a_removed_record_does_not_exempt_a_later_red_change_of_another_class(tmp_path, git_environ):
+    repo, base = new_repo(tmp_path, git_environ)
+    repo.write({"tests/test_m.py": CLASSES.format(a=1, b=1)})
+    repo.commit("red 1", task="1.1", tdd="red")
+    repo.write({"tests/test_m.py": CLASSES.format(a=1, b=2)})  # red 1's own TestB.test_foo, changed by red 2
+    head = repo.commit("red 2", task="1.1", tdd="red")
+    removed(repo, "tests.test_m.TestA::test_foo")
+    [finding] = check_tests(ctx_of(repo, base, head)).findings
+    assert finding.title == "a red step changed a test that an earlier step wrote"
+    assert "TestB.test_foo" in finding.detail and "TestA.test_foo" not in finding.detail
+    removed(repo, "tests.test_m.TestB::test_foo", seq=10)
+    assert check_tests(ctx_of(repo, base, head)).findings == []

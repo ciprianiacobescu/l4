@@ -229,15 +229,27 @@ def _last_by_people(commits_: list[list[str]]) -> bool:
 
 
 def _superseded(ctx: IntegrityContext) -> list[str]:
-    """The test ids (`classname::name`) of every `tests.superseded` event but a person's answer's: stale tests a
-    reopened task's red step replaced (L4-OPS-015). The harness writes them from the base report's traces; an agent
-    cannot add one. A record of reason `answer` is not here: it exempts a test only for one red commit
-    (`_answer_records`, L4-VER-032), and no comparison with the base."""
+    """The test ids (`classname::name`) of every `tests.superseded` event but a person's answer's and a removal's:
+    stale tests a reopened task's red step replaced (L4-OPS-015). The harness writes them from the base report's
+    traces; an agent cannot add one. A record of reason `answer` is not here: it exempts a test only for one red commit
+    (`_answer_records`, L4-VER-032), and no comparison with the base. A record of reason `removed` is not here either:
+    it names one test, matched by its qualified name (`_removed`)."""
+    return _recorded_ids(ctx, lambda reason: reason not in ("answer", "removed"))
+
+
+def _recorded_ids(ctx: IntegrityContext, wanted: Callable[[object], bool]) -> list[str]:
     found: list[str] = []
     for e in ctx.events:
-        if e.type == "tests.superseded" and e.data.get("reason") != "answer" and isinstance(e.data.get("tests"), list):
+        if e.type == "tests.superseded" and wanted(e.data.get("reason")) and isinstance(e.data.get("tests"), list):
             found += [fold_subtest_id(t) for t in e.data["tests"] if isinstance(t, str)]
     return found
+
+
+def _removed(ctx: IntegrityContext) -> set[str]:
+    """The qualified names `module[.Class]::function` of the tests of every `tests.superseded{reason: "removed"}` record
+    (an earlier red test that a person removed, L4-IMP-124). `names_test_id` would let `TestA::test_foo` excuse a base
+    `TestB.test_foo`, so these are compared as whole qualified names."""
+    return {q for i in _recorded_ids(ctx, lambda reason: reason == "removed") if (q := qualified(i)) is not None}
 
 
 @dataclass(frozen=True)
@@ -401,12 +413,16 @@ def check_tests(ctx: IntegrityContext) -> Outcome:
             else:
                 skipped.append(f"{path}::{name}")
     recorded = _superseded(ctx)
+    removed = _removed(ctx)
     named = _named_by_task(ctx)
     by_sha = {c.sha: c for c in commits(ctx)}
     moved_away = moved(gone, added)
     changes, deletions = [], []
     for t in found:
         if (t.path, t.name) in moved_away or _skip_hidden(skipped, t.path, t.name):
+            continue
+        if qualified_id(t.path, t.name) in removed:
+            replaced.append(f"{t.path}::{t.name}")
             continue
         if hit := next((i for i in recorded if names_test_id(i, t.path, t.name)), None):
             if hit in named:
@@ -462,6 +478,7 @@ def _later_red_changes(ctx: IntegrityContext, used: dict[str, set[str]] | None =
     steps = {c.sha: c for c in commits(ctx) if c.tdd in ("red", "already-satisfied")}
     infra = {(unit, t.key) for unit, t in ctx.tasks if _human_tag(ctx, unit, t.title, "test-infra")}
     recorded = _superseded(ctx)
+    removed = _removed(ctx)
     answered = _answer_records(ctx)
     hits: list[str] = []
     for record in commit_records(ctx.git, "--reverse", f"{ctx.base_sha}..{ctx.head_sha}"):
@@ -495,7 +512,10 @@ def _later_red_changes(ctx: IntegrityContext, used: dict[str, set[str]] | None =
         away = moved(gone, added)
         mine = {r.name: r for r in answered if r.base == commit.parent}
         for t in found:
-            if (t.path, t.name) in away or any(names_test_id(i, t.path, t.name) for i in recorded):
+            if (
+                (t.path, t.name) in away or qualified_id(t.path, t.name) in removed
+                or any(names_test_id(i, t.path, t.name) for i in recorded)
+            ):  # fmt: skip
                 continue
             if (hit := mine.get(qualified_id(t.path, t.name))) is not None and t.kind == "changed":
                 if used is not None:
