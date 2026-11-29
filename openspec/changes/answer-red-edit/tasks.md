@@ -42,7 +42,7 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
 
 ## 2. A person's answer lets red correct its own earlier tests (L4-IMP-123, D2-D4, D7)
 
-- [ ] 2.1 Tests first, in a new `tests/unit/implementer/test_own_red.py` (pure functions over a list of `LedgerEvent` and a
+- [x] 2.1 Tests first, in a new `tests/unit/implementer/test_own_red.py` (pure functions over a list of `LedgerEvent` and a
   git repository): `window` (SCN-IMP-660 and SCN-IMP-670: ends at `task.done` and `tasks.reopened` only, a `unit.retried`, `unit.resumed` and
   `unit.restarted` do not end it; a red
   commit that is not an ancestor; another `fix_unit`; a `task.red_ok` with no `task.red_committed`, found by the trailer
@@ -52,7 +52,7 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
   present at HEAD and absent at the unit's base; no base commit known: none; a test of another language: none), the
   per-context window (SCN-IMP-676: an event without `fix_unit` ends the unit's own windows only; a criterion edit on a task
   that is not done ends none). Run it and see the tests fail.
-- [ ] 2.2 Then add `src/l4/implementer/own_red.py` (`window`, `red_ids`, `own_tests`; the ancestry rule of
+- [x] 2.2 Then add `src/l4/implementer/own_red.py` (`window`, `red_ids`, `own_tests`; the ancestry rule of
   `earlier_red.py`, reused not copied) and make `ladder._red_green` (`src/l4/verifier/ladder.py`) call `red_ids` with
   the reasons of D5. Run `test_own_red.py`, then `tests/unit/verifier/test_red_green_superseded.py`.
 - [ ] 2.3 Tests first, in a new `tests/unit/implementer/test_red_answer_grant.py`: `eligible_answers` and `unfrozen()` give

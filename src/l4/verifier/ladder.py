@@ -61,9 +61,10 @@ from l4.evidence.testsran import file_of_test as report_file_of_test
 from l4.exitcodes import ExitCode, L4Exit
 from l4.fsutil import UnsafeFile, read_regular_file, reject_symlinks
 from l4.gates.coverage import cov_env
-from l4.gates.junit import TestReport, fold_subtest_id
+from l4.gates.junit import TestReport
 from l4.implementer.discrimination import discriminate_extra, file_of_test, worktree_files
 from l4.implementer.excerpt import case_excerpt, collection_case_excerpt
+from l4.implementer.own_red import red_ids
 from l4.implementer.repaircheck import function_source
 from l4.implementer.tdd import RoleLimit
 from l4.implementer.test_locate import file_of_id, window
@@ -349,20 +350,14 @@ def _events(wb: Workbench) -> list[LedgerEvent]:
 
 def _red_green(events: Sequence[LedgerEvent]) -> dict[str, str]:
     """New test id -> task, from the `task.red_ok` events (proven red by the implementer loop). A test that a
-    `tests.superseded` event lists (a stale test that a reopened task's red step replaced, L4-OPS-015) is not expected
-    any more, unless a later `task.red_ok` names it again. Every other test a red step added stays expected, so one
-    that vanishes without that record is still a blocker, also in a reopened task. A test a later task changed in
-    place because its reviewed text named it (`reason: "named_by_task"`, L4-IMP-082) still exists: it stays expected."""
-    found: dict[str, str] = {}
-    for e in events:
-        if e.type == "tests.superseded" and e.data.get("reason") != "named_by_task":
-            for t in e.data.get("tests") or ():
-                found.pop(fold_subtest_id(str(t)), None)
-        elif e.type == "task.red_ok":
-            found.update(
-                dict.fromkeys((fold_subtest_id(str(t)) for t in e.data.get("tests", [])), str(e.data.get("task", "")))
-            )
-    return found
+    `tests.superseded` event lists (a stale test that a reopened task's red step replaced, L4-OPS-015, or an earlier red
+    test that no longer exists, L4-IMP-124) is not expected any more, unless a later `task.red_ok` names it again. Every
+    other test a red step added stays expected, so one that vanishes without that record is still a blocker, also in a
+    reopened task. A test a later task changed in place because its reviewed text named it (`reason: "named_by_task"`,
+    L4-IMP-082) still exists: it stays expected; so does one a person's answer let red correct (`reason: "answer"`),
+    less its `vanished` ids (a changed parametrisation). The fold is `own_red.red_ids`, the one green reads
+    (L4-IMP-124)."""
+    return red_ids(events)
 
 
 def _named_changes(wb: Workbench, base: str, head: str, events: Sequence[LedgerEvent]) -> list[NamedChange]:
