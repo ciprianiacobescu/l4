@@ -25,7 +25,7 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
   `question.answered`), SCN-QMD-38 (a closed ledger: no record, no `push.merged`, no exception, the push goes on; a failed push publishes
   no such line), SCN-QMD-39 (a `questions.md` that is a symlink or too large: `SpecError` is caught, no record, one
   `guard.violation{rule: "questions file"}`, the push goes on, the selection raises the same `SpecError` as today). Run it and see the tests fail.
-- [ ] 1.2 Then move the body of `fixloop._reenter` (`src/l4/verifier/fixloop.py`) to `record_fix_answers(services, fix)
+- [x] 1.2 Then move the body of `fixloop._reenter` (`src/l4/verifier/fixloop.py`) to `record_fix_answers(services, fix)
   -> bool` and let `_reenter(ctx, fix)` call it; add `Orchestrator._record_answers(paths=None)` (`src/l4/orchestrator.py`):
   `Clarifier.reenter(tasks=(), refresh_index=False)` for the unit's file, `record_fix_answers` for each fix unit
   (`family_of(self._ctx).units()[1:]`) whose `questions.md` is among `paths`; `_record_merged` catches `LedgerClosed` around both its `push.merged` append and the record, and `_record_answers` catches
