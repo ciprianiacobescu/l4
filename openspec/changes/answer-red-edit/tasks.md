@@ -67,7 +67,7 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
   longer reads the parent's record), and add `src/l4/implementer/answer_edit.py` (`red_grant(wb, task, base_report)
   -> AnswerEdit`, with the granted `(path, name)` pairs, the files, the question, the digest, the actor and `kept`).
   Run both files, then `test_unfreeze.py`, `test_unfreeze_delegate.py`, `test_unfreeze_note.py` and `test_named_unfreeze.py`.
-- [ ] 2.5 Tests first, in a new `tests/unit/implementer/test_red_answer_edit.py` (the bench of `test_red_preexisting_tests.py`):
+- [x] 2.5 Tests first, in a new `tests/unit/implementer/test_red_answer_edit.py` (the bench of `test_red_preexisting_tests.py`):
   SCN-IMP-653 (three own tests corrected in place: accepted, `task.red_unfrozen` before the agent, `tests.superseded`
   then `task.red_ok` with the three ids, no `guard.test_tamper`), SCN-IMP-654 (a helper only they read), SCN-IMP-655,
   656, 657 (rejected with today's reason, nothing recorded; a helper a base test also reads; a statement every test
@@ -78,7 +78,7 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
   in `task.red_ok`), SCN-IMP-674 (`TestA.test_foo` own, `TestB.test_foo` of the base: only the first may change), SCN-IMP-675
   (a corrected test that passed at the base is no `red broke existing tests`), and a step that only corrects granted tests is not a `no new test` step. Run it and see
   the tests fail.
-- [ ] 2.6 Then in `src/l4/implementer/tdd.py`: `split_answered(found, grant)` beside `split_named` (the listed tests that are
+- [x] 2.6 Then in `src/l4/implementer/tdd.py`: `split_answered(found, grant)` beside `split_named` (the listed tests that are
   granted and `changed`, and the rest); use it in `refuse_tampering` and in the late `still_rejected` check of
   `run_red`; `classify_red(..., answer_edited=)` (D4: counted as new, left out of `regressed` like `named_changed`); in `run_red`
   compute the grant before `step_or_replay`, emit `task.red_unfrozen`, add the ids to `new_ids`, and emit
@@ -111,14 +111,14 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
 
 ## 4. What the verifier reads (L4-VER-032, D7)
 
-- [ ] 4.1 Tests first, in a new `tests/unit/verifier/test_answer_superseded.py` (the bench of `test_integrity_superseded.py`):
+- [x] 4.1 Tests first, in a new `tests/unit/verifier/test_answer_superseded.py` (the bench of `test_integrity_superseded.py`):
   SCN-VER-432 (`_later_red_changes` is empty with the record; the summary of `check_tests` carries the new text, not
   `superseded by a changed criterion`; `ladder._red_green` keeps the ids expected; `base_tests.split_allowed` is called
   directly with one of the ids as a candidate, because step 1 runs the base's version of the files and probably never
   meets these tests [I]; read the caller first and say in the test if it can), SCN-VER-433 (no record: the blocker as before), SCN-VER-434 (the record exempts only the red commit whose first parent is its
   `base`; a second red commit that changes the same tests is the blocker; a `TestB.test_foo` of the base is never exempted
   by a record of `TestA.test_foo`).
-- [ ] 4.2 Then `integrity._answer_edits` and the summary of `check_tests` (`src/l4/verifier/integrity.py`), `_superseded` and
+- [x] 4.2 Then `integrity._answer_edits` and the summary of `check_tests` (`src/l4/verifier/integrity.py`), `_superseded` and
   `_later_red_changes` (an `answer` record's ids only for the commit whose `Commit.parent` is its `base`, matched by
   qualified name), `base_tests.split_allowed` (`src/l4/verifier/base_tests.py`), and `ladder._red_green` (`removed`, and the
   `vanished` ids of `answer`; the same fold as `own_red.red_ids`). Run
