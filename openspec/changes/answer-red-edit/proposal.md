@@ -38,10 +38,11 @@ SCN-IMP-654; the second is SCN-IMP-661 (nine tests, one answer, no cap).
   corrected test must fail by assertion, counts as a test of the step, joins `task.red_ok.tests`, and is recorded as
   `tests.superseded{reason: "answer"}`, which the verifier allows and lists. The red prompt says so, and the red
   template goes from 14 to 15 (L4-IMP-082 still says 13; the file says 14).
-  The red prompt lists the own tests that the answer lets red correct for every language; the exemption and the counting
-  are Python-only (only the Python guard exists).
+  R2 is Python-only end to end (the exemption, the counting and the prompt section: only the Python guard and AST exist);
+  for another language the answer unfreezes the file for green and R3 makes green pass the test.
 - **R3, L4-IMP-124, amends L4-IMP-002 green (b).** Green requires every red test of the task's window (it ends at the task's `task.done` and at `tasks.reopened`; the ids of its
-  earlier red steps too, less the superseded ones, and less a test that no longer exists), and names the earlier step's
+  earlier red steps too, less the superseded ones, and less a test that no longer exists, which is recorded as `tests.superseded{reason: "removed"}`
+  so that verification does not expect it), and names the earlier step's
   tests in its reason. `resume_red` rebuilds the same set, and the test-at-red check of corrected tests reads it.
 
 R3 without R1 and R2 halts the consumer's case: green would require tests that it cannot change and nobody could unfreeze.
@@ -82,7 +83,7 @@ the new requirements:
   `_undiscriminating`, `RedOutcome`), `src/l4/implementer/loop.py` (`_hung_frozen`), `src/l4/implementer/prompt.py`
   and `templates/red.md`, `src/l4/templates.lock.json`, `src/l4/verifier/integrity.py`, `base_tests.py`, `ladder.py`.
 - `docs/SPEC.md`, `CHANGELOG.md`. No configuration key, no schema change, no change to the skill.
-- Ledger: new events `task.red_unfrozen`, `task.earlier_red`; a new reason `answer` on `tests.superseded`; more
+- Ledger: new events `task.red_unfrozen`, `task.earlier_red`; new reasons `answer` and `removed` on `tests.superseded`; more
   `question.answered` and `question.override` lines in a run that merged answers. An older harness ignores the two events
   and reads the reason as a stale test (the verifier then lists "superseded by a changed criterion").
 - Behaviour: a unit that waits on a person's answer to a wrong red test of its own now gets the correction in the same
