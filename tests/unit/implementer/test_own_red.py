@@ -8,7 +8,20 @@ from l4.implementer.own_red import own_tests, red_ids, red_sha, red_sources, win
 from l4.state.ledger import LedgerEvent
 
 from ..verifier._integrity_helpers import Repo, new_repo
-from ._own_red_helpers import A1, A2, A3, A4, ev, git_of, red_commit, two_steps
+from ._own_red_helpers import (
+    A1,
+    A2,
+    A3,
+    A4,
+    BASE_FILES,
+    OWN,
+    ev,
+    git_of,
+    own_repo,
+    red_commit,
+    two_steps,
+    workbench_of,
+)
 
 PLAIN = "def test_base():\n    assert 1\n"
 
@@ -242,52 +255,6 @@ def test_red_sources_name_the_step_that_listed_each_id(tmp_path, git_environ):
 
 
 # ---- own_tests ----
-
-
-BASE_FILES = {
-    "README.md": "x\n",
-    "tests/test_widget.py": (
-        "class TestB:\n    def test_foo(self):\n        assert 1\n\n\ndef test_base():\n    assert 1\n"
-    ),
-}
-OWN = (
-    "class TestA:\n    def test_foo(self):\n        assert 0\n\n    def test_bar(self):\n        assert 0\n\n\n"
-    "class TestB:\n    def test_foo(self):\n        assert 1\n\n\n"
-    "def test_base():\n    assert 1\n\n\n"
-    "def test_own():\n    assert 0\n\n\n"
-    "def test_param():\n    assert 0\n"
-)
-
-
-def workbench_of(repo: Repo, events: list[LedgerEvent], *, base_branch: str = "main", fix_unit: str | None = None):
-    return SimpleNamespace(
-        git=git_of(repo), worktree=repo.path,
-        cfg=SimpleNamespace(
-            tdd=SimpleNamespace(test_globs=["tests/**", "**/test_*.*"]), forge=SimpleNamespace(base_branch=base_branch)
-        ),
-        event_context={"fix_unit": fix_unit} if fix_unit else {},
-        events=events,
-    )  # fmt: skip
-
-
-def own_repo(tmp_path, git_environ, own_text: str = OWN):
-    """The base on `main`; the unit's branch holds task A's red commit, whose events are returned."""
-    repo, base = new_repo(tmp_path, git_environ, BASE_FILES)
-    repo.git("checkout", "-q", "-b", "unit")
-    repo.write({"tests/test_widget.py": own_text})
-    red = repo.commit("red A", task="A", tdd="red")
-    ids = [
-        "tests.test_widget.TestA::test_foo",
-        "tests.test_widget.TestA::test_bar",
-        "tests.test_widget::test_own",
-        "tests.test_widget::test_param[1]",
-        "tests.test_widget::test_param[2]",
-    ]
-    events = [
-        ev(1, "task.red_ok", task="A", base=base, tests=ids),
-        ev(2, "task.red_committed", task="A", base=base, sha=red),
-    ]
-    return repo, events
 
 
 TASK = SimpleNamespace(key="A")
