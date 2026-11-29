@@ -11,11 +11,10 @@ from types import SimpleNamespace
 import pytest
 
 from l4.gates.junit import TestCase, TestReport
-from l4.implementer import answer_edit
 from l4.implementer.answer_edit import red_grant
 from l4.implementer.guards import FreezeManifest, FrozenFile
 from l4.implementer.named_tests import MAX_NAMED_TESTS
-from l4.implementer.unfreeze import eligible_answers, unfrozen
+from l4.implementer.unfreeze import MAX_PATHS_PER_QUESTION, eligible_answers, unfrozen
 from l4.redact import Redactor
 from l4.specs.base import Task
 from l4.specs.questions import (
@@ -62,6 +61,12 @@ BASE_REPORT = TestReport(
 def sub(tmp_path, name: str):
     folder = tmp_path / name
     folder.mkdir()
+    return folder
+
+
+def sub_dir(tmp_path, name: str):
+    folder = tmp_path / name
+    folder.mkdir(parents=True, exist_ok=True)
     return folder
 
 
@@ -113,7 +118,7 @@ def grant_wb(repo, events, folder, *, fix_unit: str | None = None, key: str = "A
 
 
 def grant_of(tmp_path, git_environ, folder, *records, own_text: str = OWN, fix_unit: str | None = None):
-    repo, events = own_repo(tmp_path / "repo", git_environ, own_text, fix_unit=fix_unit)
+    repo, events = own_repo(sub_dir(tmp_path, "repo"), git_environ, own_text, fix_unit=fix_unit)
     wb = grant_wb(repo, events, folder, fix_unit=fix_unit)
     return red_grant(wb, TASK, BASE_REPORT, events=[*events, *records])
 
@@ -295,7 +300,7 @@ def test_a_delegates_record_grants_a_fix_unit_nothing_either(tmp_path, git_envir
 
 
 def test_at_most_three_files_per_question_the_rest_is_kept(tmp_path, git_environ):
-    repo, base = new_repo(tmp_path / "repo", git_environ, {"README.md": "x\n"})
+    repo, base = new_repo(sub_dir(tmp_path, "repo"), git_environ, {"README.md": "x\n"})
     repo.git("checkout", "-q", "-b", "unit")
     names = ("a", "b", "c", "d")
     repo.write({f"tests/test_{n}.py": f"def test_{n}():\n    assert 0\n" for n in names})
@@ -309,12 +314,12 @@ def test_at_most_three_files_per_question_the_rest_is_kept(tmp_path, git_environ
     got = red_grant(grant_wb(repo, events, folder), TASK, TestReport({}), events=[*events, record(file)])
     assert got.files == tuple(f"tests/test_{n}.py" for n in "abc")
     assert [p for p, _ in got.kept] == ["tests/test_d.py"] and "more than 3 paths named by Q-001" in got.kept[0][1]
-    assert answer_edit.MAX_PATHS_PER_QUESTION == 3
+    assert MAX_PATHS_PER_QUESTION == 3
 
 
 def test_no_count_cap_and_the_named_tests_keep_theirs(tmp_path, git_environ):  # SCN-IMP-661
     nine = "".join(f"def test_n{i}():\n    assert 0\n\n\n" for i in range(9))
-    repo, base = new_repo(tmp_path / "repo", git_environ, {"README.md": "x\n"})
+    repo, base = new_repo(sub_dir(tmp_path, "repo"), git_environ, {"README.md": "x\n"})
     repo.git("checkout", "-q", "-b", "unit")
     repo.write({WIDGET: nine})
     red = repo.commit("red A", task="A", tdd="red")
@@ -342,7 +347,7 @@ def test_the_grant_of_a_second_question_is_listed_apart(tmp_path, git_environ):
         body = file.get(qid).answer.body
         file = QuestionsFile.parse(file.data[: body.end] + f"Edit {WIDGET}.\n".encode() + file.data[body.end :])
     (folder / "questions.md").write_bytes(file.data)
-    repo, events = own_repo(tmp_path / "repo", git_environ)
+    repo, events = own_repo(sub_dir(tmp_path, "repo"), git_environ)
     records = [
         replace(record(file), data={"id": q, "by": "human", "answer_sha256": answer_sha256(file.get(q))}, seq=60 + i)
         for i, q in enumerate(("Q-001", "Q-002"))

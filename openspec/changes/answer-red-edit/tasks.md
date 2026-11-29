@@ -55,14 +55,14 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
 - [x] 2.2 Then add `src/l4/implementer/own_red.py` (`window`, `red_ids`, `own_tests`; the ancestry rule of
   `earlier_red.py`, reused not copied) and make `ladder._red_green` (`src/l4/verifier/ladder.py`) call `red_ids` with
   the reasons of D5. Run `test_own_red.py`, then `tests/unit/verifier/test_red_green_superseded.py`.
-- [ ] 2.3 Tests first, in a new `tests/unit/implementer/test_red_answer_grant.py`: `eligible_answers` and `unfrozen()` give
+- [x] 2.3 Tests first, in a new `tests/unit/implementer/test_red_answer_grant.py`: `eligible_answers` and `unfrozen()` give
   the same grants as before (the table of `test_unfreeze.py` runs against both), and `red_grant` (SCN-IMP-653, 659, 677: a
   recorded `by: human` answer that names the file grants; no record, an edited text, `answered-by-clarifier`, a
   delegate's accept, `verdict` or `harness`, a question that does not hold the task, a file the answer does not name, an
   `accepted` that the question does not name: no grant; `by: agent` grants; a record of the parent's Q-001 with the same digest does not grant a fix unit's Q-001, and a delegate's
   record neither: SCN-IMP-677; more than 3 files; no count cap, and the
   tests of `named_tests` keep their cap of 5: SCN-IMP-661). Run it and see the tests fail.
-- [ ] 2.4 Then split the eligibility part of `unfrozen()` (`src/l4/implementer/unfreeze.py`) into `eligible_answers`, keep
+- [x] 2.4 Then split the eligibility part of `unfrozen()` (`src/l4/implementer/unfreeze.py`) into `eligible_answers`, keep
   `unfrozen()`'s output as before for a unit's own tasks (records matched by id, `fix_unit` and digest; a fix unit's task no
   longer reads the parent's record), and add `src/l4/implementer/answer_edit.py` (`red_grant(wb, task, base_report)
   -> AnswerEdit`, with the granted `(path, name)` pairs, the files, the question, the digest, the actor and `kept`).

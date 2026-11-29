@@ -1,0 +1,98 @@
+"""The grant of a red step: which of the task's own earlier tests a person's answer lets red correct in place
+(L4-IMP-123).
+
+A red step is a new step with the old test files in its base, so a red test that an earlier red step of the same task
+wrote is, for this step, an existing test that L4-IMP-048 forbids changing. When a person has answered that such a test
+is wrong, red may change it in place. `red_grant` reads the answers with the rule that green reads them with
+(`unfreeze.eligible_answers` without the delegate: its accept never opens a file for red) and the own tests of the
+files they name (`own_red.own_tests`, Python only: decision 5 of answer-red-edit). There is no freeze manifest at red,
+so the files an answer can open are the files that hold an own test. Pure over a work bench: it records nothing."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from l4.gates.junit import TestReport
+from l4.implementer.named_tests import test_id
+from l4.implementer.own_red import Pair, own_tests, qualified
+from l4.implementer.unfreeze import eligible_answers, narrow_named
+from l4.specs.paths import names_path
+from l4.specs.questions import QUESTIONS_FILENAME, QuestionsFile
+from l4.state.ledger import LedgerEvent
+
+
+@dataclass(frozen=True)
+class RedGrant:
+    """One answer's grant: `paths` the files it names that hold own tests, `tests` those tests (`(path, name)`)."""
+
+    question: str
+    digest: str
+    by: str  # `human`, or `agent` for an agent that acts for a person (L4-QMD-009)
+    paths: tuple[str, ...]
+    tests: tuple[Pair, ...]
+
+
+@dataclass(frozen=True)
+class AnswerEdit:
+    """What the answers grant red. `tests`: the granted `(path, name)` pairs, `name` as `tamper.facts_of` keys it;
+    `ids`: the ids of the step's base report that name a granted test (a parametrised test gives several); `kept`:
+    `(path, why)` for a file an answer names that stays closed. Empty when nothing is granted."""
+
+    grants: tuple[RedGrant, ...] = ()
+    tests: tuple[Pair, ...] = ()
+    ids: tuple[str, ...] = ()
+    kept: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def files(self) -> tuple[str, ...]:
+        return tuple(sorted({p for g in self.grants for p in g.paths}))
+
+    @property
+    def question(self) -> str | None:
+        return ", ".join(g.question for g in self.grants) or None
+
+    @property
+    def digest(self) -> str | None:
+        return self.grants[0].digest if self.grants else None
+
+    @property
+    def by(self) -> str | None:
+        return self.grants[0].by if self.grants else None
+
+    def __bool__(self) -> bool:
+        return bool(self.grants or self.kept)
+
+
+def red_grant(
+    wb: Any, task: Any, base_report: TestReport, *, events: Sequence[LedgerEvent] | None = None
+) -> AnswerEdit:
+    """The grant of `task`'s red step (L4-IMP-123). An answer grants when `eligible_answers` accepts it for the task's
+    context (`wb.event_context`), its actor is `human` or `agent`, and it names (`names_path`) a file that holds at
+    least one own test; at most `MAX_PATHS_PER_QUESTION` files per question. An `accepted` suggestion needs the question
+    itself to name the file. `base_report`: the run at the step's base, which names the ids of the granted tests.
+    `events`: the ledger events of the answers and of the window, read from the work bench when None."""
+    file = QuestionsFile.load(wb.ref.path / QUESTIONS_FILENAME)
+    if file is None:
+        return AnswerEdit()
+    from l4.implementer.tasks import task_scope
+    from l4.implementer.tdd import _answer_events  # tdd imports this module
+
+    events = _answer_events(wb) if events is None else events
+    own = own_tests(wb, task, events)
+    if not own:
+        return AnswerEdit()
+    by_file: dict[str, list[Pair]] = {}
+    for path, name in own:
+        by_file.setdefault(path, []).append((path, name))
+    scope = task_scope(wb.provider.tasks(wb.ref), task.key)
+    grants: list[RedGrant] = []
+    kept: list[tuple[str, str]] = []
+    for entry in eligible_answers(file.questions, events, scope, fix_unit=wb.event_context.get("fix_unit") or None):
+        named = narrow_named(entry.question, [p for p in sorted(by_file) if names_path(entry.answer, p)], kept)
+        if named:
+            tests = tuple(pair for path in named for pair in by_file[path])
+            grants.append(RedGrant(entry.question.id, entry.digest, entry.by, tuple(named), tests))
+    tests = tuple(sorted({pair for g in grants for pair in g.tests}))
+    wanted = {test_id(path, name) for path, name in tests}
+    ids = tuple(sorted(i for i in base_report.tests if qualified(i) in wanted))
+    return AnswerEdit(tuple(grants), tests, ids, tuple(kept))
