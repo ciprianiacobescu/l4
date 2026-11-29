@@ -1,0 +1,225 @@
+## Context
+
+Read at the base commit of this branch (the 0.4.62 release). Labels: [V] read in the code or in a replayed ledger, [I]
+inferred and not run, [U] not verified.
+
+- **Two recording rules exist today.** `Clarifier.reenter` (`src/l4/clarifier/clarifier.py:154`) records, for the unit's
+  `questions.md`, `question.answered{id, by, answer_sha256, ...}` for every question that `is_answered`
+  (`src/l4/specs/questions.py:731`) and whose digest the ledger does not hold, and `question.override` when a prompt of
+  the unit already carried another text (`_consumed`, `:94`); the actor is `answer_actor` (`src/l4/clarifier/actor.py:113`).
+  `fixloop._reenter` (`src/l4/verifier/fixloop.py:310`) records a fix unit's answers with `fix_unit` and the same
+  `answer_actor`, but has no override branch [V]. `fix_hook` calls `_reenter` before each of its selections (`:527`), so a
+  fix unit's loop already satisfies "record before selecting"; the parent's loop (`Orchestrator._implement`,
+  `src/l4/orchestrator.py:1178`) does not [V].
+- **The record never declines an answered question by who answered.** `reenter` records every `is_answered` question with
+  its real actor (`by: human | agent | clarifier | delegate`); the rule "only a person decides this" is enforced at write
+  time (L4-QMD-009, `l4 questions`) and by the readers of `by` (`unfrozen()`, `held`, the verdict ladder). The selection
+  (`holds`, `questions.py:752`) calls the same `is_answered`, so what the selection frees and what the run records are
+  one set once the record is made first [V].
+- **The merge callback.** `race._merge` (`src/l4/vcs/race.py:62`) merges the remote head, calls `AnswerMerge.merged`
+  (`Orchestrator._record_merged`, `orchestrator.py:442`, which appends `push.merged`), calls `rescan`, and the push follows.
+  The merge leaves the run's ledger file dirty (`keep_dirty`); a line appended in the callback is not in the push that
+  follows, it rides the next commit that holds the ledger (a red or green checkpoint, whose `task.red_ok` or `task.done`
+  line is written before the commit) or the final ledger commit of `close()` (`orchestrator.py:1577`) [V; `push.merged`
+  reached the archived ledgers of both consumer units the same way]. `Orchestrator.push` ends with `_sync_mirror()`
+  (`:405`), and `ArchiveMirror._labels` (`src/l4/archive.py:398`) folds the ledger as it is on disk at each sync, so
+  `l4:needs-answers` clears at the push that follows the merge [V]. After `ledger.finish` an append raises `LedgerClosed`
+  (`src/l4/state/ledger.py:205`); the mirror already suppresses it, and `_record_merged` does not [V, read]. A merge in the
+  final push of `close()` therefore raises from the callback, before `rescan` and the push: an existing hazard of
+  `push.merged` [I: read, not run], which D1 ends for both appends.
+- **Red's guard.** `_preexisting_changes` (`src/l4/implementer/tdd.py:1419`) compares each test that exists at the step's
+  base with the work tree, per test on the AST (`tamper.compare`, `src/l4/implementer/tamper.py:482`): the test's own
+  parts, and its closure, so a changed helper, fixture or constant that a test reads lists every test that reads it
+  (`what it uses in this file changed: <name>`), and a statement that is not a plain definition lists every test of the
+  file (L4-IMP-049). A deleted test that appears as the same definition elsewhere is a move and is not listed (`moved`).
+  `_reject_preexisting` (`:1573`) fails the attempt with `guard.test_tamper`. Exemptions today: `[test-infra]`, stale
+  tests (L4-OPS-015), tests the reviewed text names (`split_named`, L4-IMP-082, at most `MAX_NAMED_TESTS` = 5). Python
+  only [V].
+- **Green's red ids.** `run_green` passes `sorted(red.new_ids)` to `green_failures` (`tdd.py:2514`, again at `:2526`), and `_green_judged`
+  (`:643`) fails only for an id of that list. The base report that `run_red` returns holds the earlier red tests as
+  failing members, which `regressed` ignores (it lists base tests that passed). `resume_red` (`:2360`) rebuilds the base as
+  the gate report at the checkpoint without the latest `task.red_ok.tests` [V].
+- **The unfreeze rule.** `unfrozen()` (`unfreeze.py:232`) needs a `FreezeManifest`, which exists only after a red
+  commit; run_red passes none, and `_unfreeze_parts` (`tdd.py:2864`) is called by green only [V]. Its eligibility part
+  (human status, a recorded digest with `by: human | agent`, kind, `blocking_tasks`, the text names the file) is what R2
+  needs without the manifest.
+- **The ledger readers of `tests.superseded`.** `ladder._red_green` (`src/l4/verifier/ladder.py:350`) takes a record of
+  any reason but `named_by_task` as "the test is gone" and removes its ids from the expected tests unless a later
+  `task.red_ok` names them; `base_tests.split_allowed` (`:164`) lists any recorded id as `superseded by a changed
+  criterion` unless the record is `named_by_task`; `integrity.check_tests` (`:320`) does the same for the summary;
+  `integrity._later_red_changes` (`:418`) skips every recorded id, whatever the reason [V]. A new reason is read as `stale`
+  in the first three until each reads it.
+- **Existing evidence reader.** `earlier_red.confirmed_by_earlier_red` (`src/l4/implementer/earlier_red.py`) already
+  takes an earlier red's `task.red_ok` of the same `fix_unit` context when its `base` and the `sha` of the
+  `task.red_committed` with that task and base are ancestors of HEAD. The window of this change uses the same ancestry
+  rule.
+
+## Goals / Non-Goals
+
+Goals: the consumer sequence finishes in one run, with no copy of a wrong test, no restored edit and no stale label; a
+task that leaves a failing red test of its own behind cannot pass green; every other protection of an existing test stays.
+
+Non-goals: see "Not in this change".
+
+## Decisions
+
+### D1. One recording rule, applied at two more points (L4-QMD-012)
+
+`Orchestrator._record_answers(paths=None)` (new) applies the rule that `reenter` holds: `Clarifier.reenter(tasks=(),
+refresh_index=False)` for the unit's file and, for a fix unit, the body of `fixloop._reenter` moved to a function of the
+services (`record_fix_answers(services, fix) -> bool`) that `_reenter` and the orchestrator both call. Nothing is
+copied: the second function exists today and the move only gives it a second caller.
+
+- Call point (a): `_record_merged` appends `push.merged` as before and then calls `_record_answers`. `merged` is given
+  the paths the merge changed (`moved.paths`); the unit's file is recorded when `<unit>/questions.md` is among them or
+  when no path is known, and each fix unit whose `questions.md` is among them is recorded with its own function. The
+  call writes only ledger lines (no commit, no index refresh, no mirror call: the push's own `_sync_mirror()` follows),
+  so it cannot add a commit to a push that is in progress. The callback catches `LedgerClosed` around both appends, `push.merged` and the record, and writes
+  neither; nothing else is caught, so a bug is not hidden. (Today `push.merged` is not guarded: SCN-QMD-38 needs both.)
+- Call point (b): `_implement` calls `_record_answers()` at the top of each iteration, before `self._questions()`
+  reads the file the selection uses. When it recorded something it calls `answers_recorded()` (existing: a mirror sync
+  once, when the open questions changed). A fix unit's loop is unchanged.
+- The answered set is `is_answered`, the selection's own predicate. D1 adds no second predicate and no actor filter:
+  see "Open decisions" for the brief's scenario of a model's answer.
+- `reenter` also appends `question.override` and `question.unsubmitted_answer`. Mid-run they have the same meaning as at
+  the start, and nothing reads `Reentry.overrides` but the event itself [V, no reader in `src/l4`], so no new action
+  is needed. A consumed answer that was edited gets `question.override` and, as at the start, no grant.
+
+Alternatives rejected: (1) recording only in the callback, which leaves the selection to read Status before any record
+whenever the callback did not run (a closed ledger, a kill between the merge commit and the ledger line); (2) making the
+selection read the ledger instead of Status, a second rule in the planner, the delegate pass and the dry run (`planner.py`,
+`delegate/due.py` and `sim/dryrun.py` all read `holds` through `blocked_tasks` or `open_blocking_questions`); (3) refreshing the index row too: the labels and `l4 status`
+fold the ledger, never the index [V], so it is cosmetic and stays out.
+
+### D2. The grant of a red step: one eligibility function, the files that hold own tests (L4-IMP-123)
+
+`unfrozen()` is split: `eligible_answers(questions, events, scope, *, delegate_unfreeze)` returns, per question that
+passes the checks before the file is looked at, `(question, digest, answer, by)`; `unfrozen()` calls it and keeps its
+manifest part. `answer_edit.red_grant(wb, task)` (new) calls it with `delegate_unfreeze=False`, keeps the questions that
+the ledger records `by: human | agent` (`by_whom`), and the files that the answer names (`names_path`) and that hold an
+own test. The same actors open green and red; a delegate's accept and `answered-by-clarifier` open neither for red.
+`accepted` needs the question itself to name the file, as in green, so a clarifier suggestion cannot widen it. At most 3
+files per question, as `MAX_PATHS_PER_QUESTION`.
+
+The own tests come from `own_red.own_tests(wb, task)` (new): the red ids of the window (D5) that are Python tests of a
+file in `tdd.test_globs` (`names_test_id` maps an id to `(path, name)` of the AST), present in that file at HEAD and
+absent at `unit_base_commit(...)`. No base commit known: no own test (fail closed). The cap is the one of L4-IMP-082:
+`MAX_NAMED_TESTS` counts the tests of `named_tests` and the granted tests together, first in path and name order.
+
+### D3. The comparison is unchanged; the grant decides what it may list (L4-IMP-123)
+
+`_preexisting_changes` keeps its job. A new `split_answered(found, grant)` beside `split_named` returns the listed tests
+that are granted and `changed`, and the rest. `refuse_tampering` (`:1798`, before the verdict) and the late check
+after `classify_red` (`still_rejected`, `:2107`) use `split_named` and then `split_answered`, so a deleted, rebound or unparsable test is refused as
+before, and so is any test outside the grant. "A helper used only by the task's own tests" needs no code of its own: the
+closure of `tamper.facts_of` lists every test that reads a changed helper, so the rule is "every listed test is
+granted". A rename with an identical definition is a move and is not listed, for every test, today and after this
+change (the brief says a rename stays refused; only a rename that changes the definition does).
+
+### D4. A corrected test is a red test of the step (L4-IMP-123)
+
+`classify_red` gets `answer_edited: Collection[str]` (the report ids that `names_test_id` maps from the granted, changed
+tests). It treats them as new tests in the three places that read `new`: the "no new test" rule (`not new and not
+named_proofs` at `tdd.py:602`), the passing check (`new tests passed before implementation`) and `_unfit` (the failure
+kind). `named_tracing` is not reused: it refuses a test that did not pass at the base, and an own red test failed there
+[V]. In `run_red` the ids join `new_ids` after `new_test_ids`, so the criteria check, the variant runs and `task.red_ok.tests`
+read one set; `record_superseded` (`:1943`) emits `tests.superseded{reason: "answer", ...}` before `task.red_ok`, as it
+does for the other reasons, and `task.red_unfrozen` is emitted next to `named_tests.found`, before `step_or_replay`.
+`stale_for` and `named_tests` are unaffected.
+
+### D5. One window, read by R2, R3 and `resume_red` (L4-IMP-124)
+
+`own_red.window(events, task, fix_unit)` (new, pure) returns the `task.red_ok` events of the task and context after the
+newest `task.done` of that task and context, `tasks.reopened` that names it, `unit.retried` or `unit.restarted`.
+`deadline.window` cannot be used: `task.red_committed` resets it. `own_red.red_ids(events, ...)` folds the ids in ledger
+order as `ladder._red_green` does (a record of reason `stale` removes earlier ids, `named_by_task` and `answer` remove
+none, a later `task.red_ok` adds again), and `ladder._red_green` is changed to call the same function with the same
+reasons, so the verifier and green cannot disagree. The ancestry check reads, per event, the `sha` of the
+`task.red_committed` with the same task, context and `base`; when the run ended between the two events, the commit with
+`L4-TDD: red` and the `L4-Task` whose first parent is `base`. An event whose commit is not an ancestor of HEAD is dropped
+(a branch started again).
+
+### D6. Green's required ids (L4-IMP-124)
+
+`RedOutcome` gets `required: frozenset[str]` (every id green must pass) and `earlier: Mapping[str, str]` (an id of an
+earlier step to its red commit). `run_red` fills them after the commit, `resume_red` before it builds the base, from
+`own_red.red_ids` and the red commit's own report: the report of run (a) of the red step, or, for a resumed red, the report
+of the checkpoint's run (`gate.report`), one tree for both paths. A report id that report does not hold is dropped, with
+the reason `no longer exists`. This reads the test files at the red commit without parsing a language, so it holds for
+every language. It is not "only a person's commit removes a test" (the brief's premise): the latest red step may itself
+have moved a test (L4-IMP-047, a same-definition rename is not listed by the guard) or, in a language whose guard does
+not read it, removed one, and the base report would still hold that id and require a test that cannot pass. For a
+targeted red (`red_check: targeted`) the step's report holds the old tests by their base status, so a test that the step
+removed is seen on the next whole run [U]. `run_green` calls `green_failures(base, sorted(red.required), gate, red.superseded,
+earlier=red.earlier)`; `_green_judged` appends the earlier step's ids and the blocked-question hint to its reason. The
+recheck (`recheck_step`), `_undiscriminating`, `_hung_frozen` and the `_check_step` tuple of `loop.run_task` read
+`required` where they read `new_ids` now. In `resume_red` the earlier ids are removed from the rebuilt base too (they
+are red tests, not members of the base). `task.earlier_red` is emitted by `run_green` once per attempt when `earlier` is
+not empty or an id was dropped.
+
+A pre-existing test file that the answer names and that the latest red did not touch is in `manifest.preexisting`
+(`guards.build_manifest`), so an answer opens it for green as L4-IMP-015 says: the blocked-question path that R3
+leads to has a working unfreeze for an earlier step's file.
+
+### D7. What the verifier and the prompt read (L4-VER-032, L4-IMP-123)
+
+- `ladder._red_green`: a record of reason `answer` removes nothing, like `named_by_task` (relying on the order of the
+  step's own `tests.superseded` and `task.red_ok` would be fragile).
+- `integrity._answer_edits` (new, beside `_named_by_task`) maps id to question; `check_tests` adds `; changed in place,
+  allowed by a person's answer (<question>): <ids>` to its summary; `_later_red_changes` needs no change (it skips every
+  recorded id) and a test for it pins that. `base_tests.split_allowed` lists `<id> (changed in place, a person's answer
+  allowed it, <question>)`. These three are the only readers [V, grep over `src/l4`].
+- The prompt: `prompt._answer_edit_section` (new, beside `_named_section`) with `PromptContext.answer_edits`; `red.md`
+  names the exception in its rule "Leave every other existing test as it is" and `_PREEXISTING_ADVICE` names it, red
+  template 15, `uv run python -m l4.templatelock --write`, and the pinned tests move (`test_prompt.py`,
+  `test_prompt_output.py`, `test_prompt_context.py`, `test_prompt_cap.py`). SPEC L4-IMP-082 said 13 and the file says 14
+  (L4-IMP-095 moved it): the SPEC text is fixed to the real history and states 15.
+
+## Risks / Trade-offs
+
+- **R3 can fail a task that passes today.** A task whose earlier step left a failing red test of its own was done and
+  failed later in verification; it now fails green, and when no code change can fix the test the agent must report
+  `blocked`, a person must answer and green changes the file under L4-IMP-015. That is the intended path (a fix unit
+  cannot change a test), and it costs a question. R3 alone, without R1 and R2, would have halted the consumer's case: the
+  old tests are frozen and the answer unrecorded. The tasks are ordered R1, R2, R3 and ship in one release.
+- **The window ends at `unit.retried` and `unit.restarted`.** After a person's retry, an earlier red test that is still
+  wrong is no longer required, which brings the old gap back for that task. The brief names retry and restart;
+  `unit.resumed` is not in the window. Keeping retry out of the window is safer and costs nothing [I]: an id whose test a
+  person removed is dropped by the existence rule anyway. See "Open decisions".
+- **The cap of 5.** A grant covers at most five own tests, shared with L4-IMP-082, in path and name order. The second
+  ledger held nine own tests in one file; with the cap its case is refused with `more than 5 tests`, and the
+  agent must correct them over two answers or the person raises the cap. See "Open decisions".
+- **Python only.** The guard that R2 relaxes reads Python. For another language an in-place edit of a failing test is not
+  refused today, and a step that only edits is a `no new test` step; R2 does not change that, and R3 does apply.
+- **A grant is a person's trust.** A corrected test is judged like a new one (it must fail by assertion; green must make it
+  pass; the test-at-red check applies to green's own corrections), but a person's answer that names the wrong file
+  lets red change that file's own-task tests. The grant is limited to tests this task's red steps wrote.
+- **Eval.** The red template changes: `l4 eval --compare` (docs/eval.md) shows whether red got worse; the lock does not.
+- **A record that no push carried** (a failed push) is not published (L4-RACE-002) and is written again at the next
+  start; a grant made in the failed run stays on the runner.
+
+## Open decisions (the brief and the code differ, or the code does not settle it)
+
+1. *A model's answer where only a person may answer.* The brief asks for "not recorded, not treated as answered, task
+   not restarted". The code records every answered question with its real actor and the selection frees its tasks
+   (L4-QMD-005: `answered-by-clarifier` unblocks by design). This change keeps the code's rule (D1) and gives the
+   grant a person-only reading (L4-IMP-123). Options: keep (as written); or add an actor gate to `holds`, which touches
+   the planner, the delegate pass and the dry run and changes L4-QMD-005.
+2. *The cap.* Shared with L4-IMP-082 as the brief says (5). The second ledger corrected nine tests in one file, so with the
+   cap that sequence is still refused (SCN-IMP-661) and needs two answers. Options: keep; a separate larger cap for own
+   tests; no cap (the set is bounded by what this task's red steps wrote).
+3. *Retry in the window.* As the brief says: `unit.retried` and `unit.restarted` end the window. Option: `unit.restarted`
+   only (a restart replaces the branch, so the ancestry rule alone also drops the ids); `deadline.RESETS` also lists
+   `unit.resumed`, which the brief does not.
+4. *Delegate and agent actors for red.* The grant follows `unfrozen()`: `by: human` or `by: agent` (an agent that the
+   project allowed, L4-QMD-009); never the delegate. Option: person only.
+
+## Not in this change
+
+- `resume_red` that resumes at green when other tasks' commits come after the red checkpoint (backlog 75c). The risk is
+  that `restore_frozen` would put back later tasks' edits to shared support files. This change makes the other path
+  correct instead.
+- Refreshing the index row of `questions.md` outside `_LINT_PHASES` (cosmetic: the labels and `l4 status` fold the ledger).
+- A fix unit editing its parent's or an earlier fix unit's red tests.
+- R2 for a language other than Python, and a corrected test that only a helper outside the test file changes.
+- A gate on the actor of a recorded answer in the selection (open decision 1).
