@@ -108,6 +108,7 @@ a parent's Q-001 with the same text would grant a fix unit's Q-001. The function
 it with the event's (SCN-IMP-677); that changes green's reading too, as a bug fix.
 `accepted` needs the question itself to name the file, as in green, so a clarifier suggestion cannot widen it. At most 3
 files per question, as `MAX_PATHS_PER_QUESTION`.
+`red_grant` computes `eligible_answers` first and returns an empty grant before any git work when nothing is eligible: `own_tests` (the window's ancestry checks, `unit_base_commit`, the AST of each test file) runs only for a run that has an eligible answer.
 
 The own tests come from `own_red.own_tests(wb, task)` (new, Python only): the red ids of the window (D5) that are Python
 tests of a file in `tdd.test_globs`, present in that file at HEAD and absent at `unit_base_commit(...)` (no base commit known: no own test, fail closed; a base file that does not parse, a test file over 2 MiB and a file that does not parse at HEAD give no own test either). A test is matched by its qualified name, `module[.Class]::function` without its
@@ -161,13 +162,20 @@ which the fold subtracts. The ancestry check reads, per event, the `sha` of the
 earlier step to its red commit) and `dropped` (the earlier ids that the red commit's report lacks). `run_red` fills them after the commit, `resume_red` before it builds the base, by
 `tdd.required_red` (the window and `own_red.red_sources`, the fold of `own_red.red_ids` that keeps each id's `task.red_ok`, and `own_red.red_sha` for its red commit) and the red commit's own report: the report of run (a) of the red step, or, for a resumed red, the report
 of the checkpoint's run (`gate.report`), one tree for both paths. A report id that report does not hold is dropped, with
-the reason `no longer exists`, and `run_green` records each dropped id once, one record per id, as `tests.superseded{reason: "removed"}`:
+the reason `no longer exists`, only when a person's commit removed or changed its file since the red commit that recorded
+it (`own_red.removed_by_person`: the newest commit since that red commit that touched the file is not the harness's by
+`is_harness`, the author rule that the verifier's `_last_by_people` reads; the file is the path of the id, or, for a
+Python id, the longest module prefix that is a file of the red commit). `run_green` records each dropped id once, one
+record per id, as `tests.superseded{reason: "removed"}`:
 the ids of every `task.red_ok` are `must_contain` of step 3's test gate (`ladder.py:805-820`, `judge_test_gate`,
 `gates/runner.py:59`), so a dropped id that the verifier still expected would fail verification with `expected tests
 missing` [V]. This reads the test files at the red commit without parsing a language, so it holds for
-every language. It is not "only a person's commit removes a test" (the brief's premise): the latest red step may itself
-have moved a test (L4-IMP-047, a same-definition rename is not listed by the guard) or, in a language whose guard does
-not read it, removed one, and the base report would still hold that id and require a test that cannot pass. For a
+every language. The orchestrator's review ruled out the first design, which dropped every id that the report lacks: the
+latest red step could then release its own earlier test by moving it (L4-IMP-047, a same-definition rename is not listed
+by the guard) into a file that is never collected, or by removing it in a language whose guard does not read it, and the
+removal would be recorded as `removed`. An id that is absent from the report and whose file no person's commit last
+changed (a harness step moved or deleted it, no commit touched the file since, or the file cannot be found) stays
+required, and green fails naming it. For a
 targeted red (`red_check: targeted`) the step's report holds the old tests by their base status, so a test that the step
 removed is seen on the next whole run [U]. `run_green` calls `green_failures(base, sorted(red.required), gate, red.superseded,
 earlier=red.earlier)`; `_green_judged` appends the earlier step's ids and the blocked-question hint to its reason. The

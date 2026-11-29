@@ -154,3 +154,56 @@ def test_the_runbook_tells_the_operator_what_a_run_does_with_an_answer() -> None
     assert "records it before it starts the task again" in runbook and "a run that merges your answer" in runbook
     assert "correct a wrong red test of the same task in place" in runbook and "task.red_unfrozen" in runbook
     assert "every red test of the task" in runbook and "task.earlier_red" in runbook
+
+
+# ---- the review decisions of the orchestrator (1 to 7) ----
+
+
+def test_only_a_persons_commit_drops_an_earlier_red_id() -> None:  # decision 1
+    for name, text in texts().items():
+        body = requirement(text, "L4-IMP-124")
+        assert "only when a person's commit" in body and "newest commit" in body, name
+        assert "stays required" in body and "a harness step" in body, name
+        title = scenario(text, "SCN-IMP-666").splitlines()[0]
+        assert "person removed" in title and "moved" in title and "stays required" in title, name
+        moved = scenario(text, "SCN-IMP-666")
+        assert 'no `tests.superseded{reason: "removed"}`' in moved, name
+    design = (CHANGE / "design.md").read_text(encoding="utf-8").split("### D6.", 1)[1].split("### D7.", 1)[0]
+    assert "`own_red.removed_by_person`" in design and "is_harness" in design
+    assert 'It is not "only a person\'s commit removes a test"' not in design
+    assert "only a person's commit" in unreleased()
+    runbook = read("docs", "runbook.md")
+    assert "A red test that a person removed is dropped" in runbook and "a step's own move keeps it required" in runbook
+
+
+def test_a_removed_record_exempts_only_the_qualified_test() -> None:  # decision 3
+    spec = read("docs", "SPEC.md")
+    delta = (CHANGE / "specs" / "verifier" / "spec.md").read_text(encoding="utf-8")
+    for name, body in (("SPEC", requirement(spec, "L4-VER-032")), ("delta", delta)):
+        assert "`removed`" in body and "qualified name" in body.split("`removed`", 1)[1], name
+        assert "never by the function name alone" in body or "class-insensitive" in body, name
+
+
+def test_the_prompt_section_says_the_answer_names_the_file() -> None:  # decision 4
+    for name, text in texts().items():
+        body = requirement(text, "L4-IMP-123")
+        assert "names the file of the listed tests" in body, name
+        assert "those of them that the answer says are wrong" in body and "only what the answer asks for" in body, name
+
+
+def test_a_grant_without_an_eligible_answer_does_no_git_work() -> None:  # decision 5
+    design = (CHANGE / "design.md").read_text(encoding="utf-8").split("### D2.", 1)[1].split("### D3.", 1)[0]
+    assert "before any git work" in design and "`own_tests`" in design
+
+
+def test_a_problem_of_the_questions_file_is_logged_once_per_run() -> None:  # decision 6
+    for name, text in texts().items():
+        body = requirement(text, "L4-QMD-012")
+        assert "logged once per run" in body, name
+
+
+def test_scn_qmd_36_says_what_it_does() -> None:  # decision 7
+    for name, text in texts().items():
+        title = scenario(text, "SCN-QMD-36").splitlines()[0]
+        assert "unfreezes nothing" not in title, name
+        assert "only an agent's" in title and "correction" in title, name
