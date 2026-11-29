@@ -56,7 +56,7 @@ from l4.gates.hang import TIMEOUT_MARKER, HungTest, hung_tests
 from l4.gates.junit import TestCase, TestReport, fold_subtest_id
 from l4.gates.runner import GateResult
 from l4.gates.trace import trace_env
-from l4.implementer import red_check, resultalias
+from l4.implementer import own_red, red_check, resultalias
 from l4.implementer.base_run import VIA as BASE_VIA
 from l4.implementer.base_run import BaseRunResult, combine, confirmed_by_base_run
 from l4.implementer.browser_tests import (
@@ -319,6 +319,20 @@ class RedOutcome:
     held: HeldCheck | None = None  # status "held": a check L4 could not decide (L4-IMP-063)
     check: Literal["full", "targeted"] = "full"  # how this red step ran its tests (L4-IMP-120)
     files: tuple[str, ...] = ()  # a targeted red's new test files, as `task.red_ok` records them (L4-IMP-121)
+    required: frozenset[str] = frozenset()  # every id green must pass (L4-IMP-124): the step's own and the window's
+    earlier: Mapping[str, str] = field(default_factory=dict)  # an id of an earlier red step -> its red commit
+    dropped: tuple[str, ...] = ()  # earlier ids that the red commit's report lacks: no test to pass (L4-IMP-124)
+    dropped_recorded: bool = False  # `run_green` wrote their `tests.superseded{reason: "removed"}` once
+
+
+@dataclass(frozen=True)
+class RequiredRed:
+    """What green requires of the red tests of a task (`required_red`): `ids` every id to pass, `earlier` the ones of an
+    earlier red step with the commit of that step, `dropped` the earlier ids that no longer exist."""
+
+    ids: frozenset[str]
+    earlier: Mapping[str, str]
+    dropped: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -629,20 +643,38 @@ class GreenWhy(tuple):  # type: ignore[type-arg]
 
 
 def green_failures(
-    base: TestReport, red_ids: Sequence[str], gate: GateResult, superseded: Collection[str] = ()
-) -> "GreenWhy":
+    base: TestReport, red_ids: Sequence[str], gate: GateResult, superseded: Collection[str] = (),
+    earlier: Mapping[str, str] | None = None,
+) -> "GreenWhy":  # fmt: skip
     """Why the green gate run is not acceptable (empty when it is), and the ids of the tests the reason names.
-    `superseded`: the stale tests the red step replaced (L4-OPS-015) are not regressions. The result is that pair, with
-    `regressed` set for `green broke existing tests` (L4-IMP-105)."""
-    reason, ids, regressed = _green_judged(base, red_ids, gate, superseded)
+    `superseded`: the stale tests the red step replaced (L4-OPS-015) are not regressions. `earlier`: the ids of earlier
+    red steps of the task with their red commit (L4-IMP-124): a failing one is named with its step. The result is that
+    pair, with `regressed` set for `green broke existing tests` (L4-IMP-105)."""
+    reason, ids, regressed = _green_judged(base, red_ids, gate, superseded, earlier or {})
     found = GreenWhy((reason, ids))
     found.regressed = regressed
     return found
 
 
+EARLIER_RED_HINT = (
+    "if no change of the code can make an earlier test pass, report status blocked with a question that names its file"
+)
+
+
+def _earlier_failing(failing: Sequence[str], earlier: Mapping[str, str]) -> str:
+    """The clause that names the earlier red step of the failing ids that it wrote (L4-IMP-124); empty for none."""
+    mine = [i for i in failing if i in earlier]
+    if not mine:
+        return ""
+    commits = list(dict.fromkeys(earlier[i][:10] for i in sorted(mine)))
+    where = f"red commit{'s' if len(commits) > 1 else ''} {', '.join(commits)}"
+    return f"; written by an earlier red step of this task ({where}): {_list(mine)}; {EARLIER_RED_HINT}"
+
+
 def _green_judged(
-    base: TestReport, red_ids: Sequence[str], gate: GateResult, superseded: Collection[str]
-) -> tuple[str, list[str], tuple[str, ...]]:
+    base: TestReport, red_ids: Sequence[str], gate: GateResult, superseded: Collection[str],
+    earlier: Mapping[str, str],
+) -> tuple[str, list[str], tuple[str, ...]]:  # fmt: skip
     report = gate.report
     if hung := gate_hung(gate):
         return hang_reason(hung), [h.id for h in hung], ()
@@ -657,7 +689,7 @@ def _green_judged(
     red_ids = list(dict.fromkeys(fold_subtest_id(i) for i in red_ids))  # a subtest is its test (L4-GAT-006)
     failing = [i for i in red_ids if i not in report.tests or report.tests[i].status != "passed"]
     if failing:
-        return f"red tests still failing: {_list(failing)}", failing, ()
+        return f"red tests still failing: {_list(failing)}{_earlier_failing(failing, earlier)}", failing, ()
     regressed = [
         i for i in base.ids_with("passed")
         if (i not in report.tests or report.tests[i].status != "passed") and i not in superseded
@@ -2228,9 +2260,11 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
     wb.emit("task.red_committed", task=task.key, base=base, sha=sha)  # contract C22: the sha, which the commit lacked
     manifest = replace(frozen, red_sha=sha)
     wb.push()
+    needed = required_red(wb, task, new_tests, report)  # after the commit: its `task.red_committed` names the commit
     return RedOutcome(
         "ok", sha=sha, new_ids=new_tests, manifest=manifest, base_report=base_report, criteria=proofs,
-        superseded=replaced, check=ran.check, files=ran.files,
+        superseded=replaced, check=ran.check, files=ran.files, required=needed.ids, earlier=needed.earlier,
+        dropped=needed.dropped,
     )  # fmt: skip
 
 
@@ -2357,6 +2391,36 @@ def _run_without(wb: Workbench, sha: str, saved: Mapping[str, tuple[bytes, int]]
     return gate, exact
 
 
+def required_red(
+    wb: Workbench, task: Task, new_ids: Collection[str], report: TestReport,
+    *, events: Sequence[LedgerEvent] | None = None,
+) -> RequiredRed:  # fmt: skip
+    """The ids green must pass for `task` (L4-IMP-124): the ids of the red step just run (`new_ids`, always required)
+    and the ids of the earlier red steps of its window (`own_red.window`, folded by `own_red.red_ids`: less the stale,
+    removed and vanished ids of `tests.superseded` records), less the ones that `report` lacks. `report` is the one run
+    of the step's own red commit (run (a) of the step, or the run at the checkpoint of a resumed red): an earlier id
+    that it does not hold was removed by a person, or moved by the step, and could never pass green (`dropped`). The
+    ledger is read from the run's files when `events` is None."""
+    events = _ledger_events(wb) if events is None else events
+    new = frozenset(new_ids)
+    steps = own_red.window(events, task.key, wb.event_context.get("fix_unit"), git=wb.git)
+    ids: set[str] = set(new)
+    earlier: dict[str, str] = {}
+    dropped: list[str] = []
+    commits: dict[int, str] = {}
+    for test, event in own_red.red_sources(events, within=steps).items():
+        if test in new:
+            continue
+        if test not in report.tests:
+            dropped.append(test)
+            continue
+        if id(event) not in commits:
+            commits[id(event)] = own_red.red_sha(wb.git, events, event) or ""
+        ids.add(test)
+        earlier[test] = commits[id(event)]
+    return RequiredRed(frozenset(ids), earlier, tuple(sorted(dropped)))
+
+
 def resume_red(wb: Workbench, task: Task) -> RedOutcome | None:
     """A run that died between the red commit and the green commit left the red checkpoint on the unit branch:
     redoing red there would fail ("no tests added"), so the task resumes at green. Needs the `task.red_ok` event of
@@ -2390,7 +2454,9 @@ def resume_red(wb: Workbench, task: Task) -> RedOutcome | None:
         wb.emit("task.red_check_disabled", task=task.key, attempt=0, why=why, tests=[], red_sha=sha)
     if gate.report is None or gate.report.collection_errors:
         raise BaselineFailed(f"the test gate cannot run at the red checkpoint: {gate.reason or 'collection errors'}")
-    base = TestReport({i: c for i, c in gate.report.tests.items() if i not in new_ids})
+    # L4-IMP-124: the same ids as after an unbroken red; the earlier red tests are red tests and no member of the base
+    needed = required_red(wb, task, new_ids, gate.report, events=ledger)
+    base = TestReport({i: c for i, c in gate.report.tests.items() if i not in needed.ids})
     # a named test red changed in place counts for its criterion (L4-IMP-093): it passed at the real base and fails at
     # this head, so the rebuilt base holds it as passing, and green must make it pass again as after an unbroken red
     for test in _named_proofs_of(event.data, new_ids):
@@ -2402,7 +2468,7 @@ def resume_red(wb: Workbench, task: Task) -> RedOutcome | None:
     files = tuple(str(f) for f in event.data.get("files") or ()) if targeted else ()
     return RedOutcome(
         "ok", sha=sha, new_ids=new_ids, manifest=manifest, base_report=base, check="targeted" if targeted else "full",
-        files=files,
+        files=files, required=needed.ids, earlier=needed.earlier, dropped=needed.dropped,
     )  # fmt: skip
 
 
@@ -2447,6 +2513,26 @@ def fix_gate_env(wb: Workbench) -> dict[str, str] | None:
         return None
 
 
+MAX_EARLIER_LISTED = 50
+
+
+def _record_earlier_red(wb: Workbench, task: Task, red: RedOutcome, attempt: int) -> None:
+    """L4-IMP-124: `task.earlier_red` once per green attempt that requires an id of an earlier red step or dropped one,
+    and, once per dropped id, `tests.superseded{reason: "removed"}`, so that the verifier does not expect a test that no
+    longer exists (the ids of every `task.red_ok` are `must_contain` of step 3's test gate). The outcome is reused by
+    the next attempt of the task: its records are written once."""
+    if not red.earlier and not red.dropped:
+        return
+    wb.emit(
+        "task.earlier_red", task=task.key, attempt=attempt, tests=sorted(red.earlier)[:MAX_EARLIER_LISTED],
+        dropped=[{"id": test, "why": "no longer exists"} for test in red.dropped],
+    )  # fmt: skip
+    if not red.dropped_recorded:
+        for test in red.dropped:
+            wb.emit("tests.superseded", task=task.key, tests=[test], criteria=[], reason="removed")
+        red.dropped_recorded = True
+
+
 def run_green(
     wb: Workbench, task: Task, red: RedOutcome, *, attempt: int, previous_failure: str | None = None,
     carry: NearPass | None = None,
@@ -2455,6 +2541,7 @@ def run_green(
     base = wb.head()
     run_setup(wb)
     static_baseline(wb, base)
+    _record_earlier_red(wb, task, red, attempt)
     human, named, source = _unfreeze_parts(wb, task, red.manifest)
     unfreeze = _combine(human, named)
     manifest = red.manifest
@@ -2484,7 +2571,7 @@ def run_green(
         )  # fmt: skip
     # L4-IMP-101: the red commit's own browser tests, read from git so that a resumed red counts the same
     browser = task_browser_tests(wb, f"{red.manifest.red_sha}^", red.manifest.red_sha) if e2e_configured(wb.cfg) else ()
-    browser = _runnable_browser_tests(wb, task, "green", browser, [*red.base_report.tests, *red.new_ids])
+    browser = _runnable_browser_tests(wb, task, "green", browser, [*red.base_report.tests, *red.required])
     step = step_or_replay(
         wb, "green", task, attempt, previous_failure, unfreeze, carry=carry,
         browser_tests=[f"{path}::{name}" for path, name in browser],
@@ -2511,19 +2598,19 @@ def run_green(
     reset = tree_before(wb)  # right before run 1: the tree a re-run starts from (L4-IMP-105)
     gate = wb.run_gate("test", wb.cfg.gates.test.command, reports=wb.cfg.gates.test.reports, extra_env=extra_env)
     stuck = restore_replay(wb, "test run")
-    why = green_failures(red.base_report, sorted(red.new_ids), gate, red.superseded)
+    why = green_failures(red.base_report, sorted(red.required), gate, red.superseded, red.earlier)
     suffix = ""
     if why[0] and why.regressed:  # the regression is the attempt's only reason
         again = recheck_step(
             wb, task=task.key, phase="green", attempt=attempt, run_1=gate, regressed=why.regressed,
-            red_tests=red.new_ids, reset=reset, extra_env=extra_env, guard=lambda: restore_replay(wb, "test re-run"),
+            red_tests=red.required, reset=reset, extra_env=extra_env, guard=lambda: restore_replay(wb, "test re-run"),
         )  # fmt: skip
         if again is not None:
             stuck = stuck or again.guard
             suffix = again.suffix
             if again.report is not None:  # judged again on the merged report: a later reason still fails the attempt
                 gate = replace(gate, report=again.report)
-                why = green_failures(red.base_report, sorted(red.new_ids), gate, red.superseded)
+                why = green_failures(red.base_report, sorted(red.required), gate, red.superseded, red.earlier)
     reason, named = why
     if reason:
         reason += suffix  # `; failed again on a re-run (...)` or `; its re-run was not usable`, or nothing
@@ -2766,7 +2853,7 @@ def _undiscriminating(
     """Decision 7: a corrected test must still fail against the red commit's code. Returns the reason it does not, or a
     hold when the `test-at-red` run could not decide (it ran no test or wrote no report, L4-IMP-060)."""
     assert red.manifest is not None
-    ids = sorted(i for i in red.new_ids if _test_file(wb, i) in unfreeze.paths)
+    ids = sorted(i for i in red.required if _test_file(wb, i) in unfreeze.paths)
     if not ids:
         return "", None
     at_red = fails_at_red(wb, red.manifest.red_sha, ids, real=real)

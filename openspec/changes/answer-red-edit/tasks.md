@@ -95,7 +95,7 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
 
 ## 3. Green makes every red test of the task pass (L4-IMP-124, D5, D6)
 
-- [ ] 3.1 Tests first, in a new `tests/unit/implementer/test_green_earlier_red.py`: SCN-IMP-665 (an earlier step's failing
+- [x] 3.1 Tests first, in a new `tests/unit/implementer/test_green_earlier_red.py`: SCN-IMP-665 (an earlier step's failing
   test fails green with the reason text and the hint; `task.earlier_red`), SCN-IMP-666 (an id that the red commit's own report lacks is
   dropped and named: a person's removal and the red step's own move), SCN-IMP-672 and SCN-IMP-673 (a `removed` record, and the
   old ids of a changed parametrisation, are not in `ladder._red_green`, so `must_contain` of step 3's gate and
@@ -103,7 +103,7 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
   earlier ids as failing), SCN-IMP-668, SCN-IMP-669 (`_undiscriminating` reads the union), SCN-IMP-670 (a retry, a resume and a restart do not end the window), a task with one red step is judged as
   before (`green_failures` with no `earlier` gives today's text), and `loop._hung_frozen` for an earlier step's test.
   Run it and see the tests fail.
-- [ ] 3.2 Then `RedOutcome.required` and `RedOutcome.earlier` (`src/l4/implementer/tdd.py`), filled by `run_red` after the
+- [x] 3.2 Then `RedOutcome.required` and `RedOutcome.earlier` (`src/l4/implementer/tdd.py`), filled by `run_red` after the
   commit and by `resume_red` before it builds the base; `green_failures(..., earlier=)` and `_green_judged`; `run_green`
   passes `red.required`, emits `task.earlier_red` and, once per dropped id, `tests.superseded{reason: "removed"}`, and its recheck, `_undiscriminating` and the `_check_step` tuple of
   `loop.run_task` read `required`; `loop._hung_frozen` too. Run `test_green_earlier_red.py`, then `test_tdd_green.py`,
