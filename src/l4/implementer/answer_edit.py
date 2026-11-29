@@ -23,13 +23,15 @@ from l4.state.ledger import LedgerEvent
 
 @dataclass(frozen=True)
 class RedGrant:
-    """One answer's grant: `paths` the files it names that hold own tests, `tests` those tests (`(path, name)`)."""
+    """One answer's grant: `paths` the files it names that hold own tests, `tests` those tests (`(path, name)`) and
+    `ids` the ids of the step's base report that name one of them."""
 
     question: str
     digest: str
     by: str  # `human`, or `agent` for an agent that acts for a person (L4-QMD-009)
     paths: tuple[str, ...]
     tests: tuple[Pair, ...]
+    ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -39,9 +41,15 @@ class AnswerEdit:
     `(path, why)` for a file an answer names that stays closed. Empty when nothing is granted."""
 
     grants: tuple[RedGrant, ...] = ()
-    tests: tuple[Pair, ...] = ()
-    ids: tuple[str, ...] = ()
     kept: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def tests(self) -> tuple[Pair, ...]:
+        return tuple(sorted({pair for g in self.grants for pair in g.tests}))
+
+    @property
+    def ids(self) -> tuple[str, ...]:
+        return tuple(sorted({i for g in self.grants for i in g.ids}))
 
     @property
     def files(self) -> tuple[str, ...]:
@@ -91,8 +99,7 @@ def red_grant(
         named = narrow_named(entry.question, [p for p in sorted(by_file) if names_path(entry.answer, p)], kept)
         if named:
             tests = tuple(pair for path in named for pair in by_file[path])
-            grants.append(RedGrant(entry.question.id, entry.digest, entry.by, tuple(named), tests))
-    tests = tuple(sorted({pair for g in grants for pair in g.tests}))
-    wanted = {test_id(path, name) for path, name in tests}
-    ids = tuple(sorted(i for i in base_report.tests if qualified(i) in wanted))
-    return AnswerEdit(tuple(grants), tests, ids, tuple(kept))
+            wanted = {test_id(path, name) for path, name in tests}
+            ids = tuple(sorted(i for i in base_report.tests if qualified(i) in wanted))
+            grants.append(RedGrant(entry.question.id, entry.digest, entry.by, tuple(named), tests, ids))
+    return AnswerEdit(tuple(grants), tuple(kept))

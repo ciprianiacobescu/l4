@@ -223,6 +223,7 @@ def test_a_recorded_answer_that_names_the_file_grants_its_own_tests(tmp_path, gi
     )  # the ids of the base report that name a granted test; TestB.test_foo is a base test
     [one] = got.grants
     assert (one.question, one.by, one.paths, one.tests) == ("Q-001", "human", (WIDGET,), OWN_TESTS)
+    assert one.ids == got.ids
 
 
 def test_an_agent_s_answer_grants_as_an_agent(tmp_path, git_environ):
