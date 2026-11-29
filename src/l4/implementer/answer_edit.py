@@ -101,15 +101,18 @@ def red_grant(
     from l4.implementer.tdd import _answer_events  # tdd imports this module
 
     events = _answer_events(wb) if events is None else events
+    scope = task_scope(wb.provider.tasks(wb.ref), task.key)
+    eligible = eligible_answers(file.questions, events, scope, fix_unit=wb.event_context.get("fix_unit") or None)
+    if not eligible:  # no answer can grant: no git, no parse of a test file
+        return AnswerEdit()
     own = own_tests(wb, task, events)
     if not own:
         return AnswerEdit()
     by_file: dict[str, list[Pair]] = {}
     for path, name in own:
         by_file.setdefault(path, []).append((path, name))
-    scope = task_scope(wb.provider.tasks(wb.ref), task.key)
     grants: list[RedGrant] = []
-    for entry in eligible_answers(file.questions, events, scope, fix_unit=wb.event_context.get("fix_unit") or None):
+    for entry in eligible:
         kept: list[tuple[str, str]] = []
         named = narrow_named(entry.question, [p for p in sorted(by_file) if names_path(entry.answer, p)], kept)
         tests = tuple(pair for path in named for pair in by_file[path])

@@ -356,3 +356,45 @@ def test_the_grant_of_a_second_question_is_listed_apart(tmp_path, git_environ):
     got = red_grant(grant_wb(repo, events, folder), TASK, BASE_REPORT, events=[*events, *records])
     assert [g.question for g in got.grants] == ["Q-001", "Q-002"] and got.question == "Q-001, Q-002"
     assert got.tests == OWN_TESTS and got.files == (WIDGET,)
+
+
+# ---- nothing eligible: no git, no AST (review decision 5) ----
+
+
+class NoGit:
+    """A git that fails the test when anything asks it for something."""
+
+    def __getattr__(self, name):
+        raise AssertionError(f"red_grant asked git for {name}")
+
+
+SHA = "0123456789abcdef0123456789abcdef01234567"
+RED_STEP = [
+    ev(1, "task.red_ok", task="A", base=SHA, tests=["tests.test_widget::test_own"]),
+    ev(2, "task.red_committed", task="A", base=SHA, sha=SHA),
+]  # a window whose red commit only git can place
+
+
+def stub_wb(folder, tmp_path):
+    tasks = [Task("A", "A", "A", False, " ", 0, 3, 3)]
+    return SimpleNamespace(
+        ref=SimpleNamespace(path=folder), provider=SimpleNamespace(tasks=lambda ref: tasks),
+        git=NoGit(), worktree=tmp_path, event_context={}, cfg=None, ledger_rel="x/y/z/ledger",
+    )  # fmt: skip
+
+
+def test_nothing_eligible_returns_before_any_git_or_ast_work(tmp_path):
+    folder = sub(tmp_path, "q")
+    file = answered(folder)
+    wb = stub_wb(folder, tmp_path)
+    assert red_grant(wb, TASK, BASE_REPORT, events=RED_STEP).grants == ()  # no record of the answer
+    assert red_grant(wb, TASK, BASE_REPORT, events=[*RED_STEP, record(file, digest="0" * 64)]).grants == ()
+    wb.ref = SimpleNamespace(path=sub(tmp_path, "empty"))  # no questions file at all
+    assert red_grant(wb, TASK, BASE_REPORT, events=[*RED_STEP, record(file)]).grants == ()
+
+
+def test_an_eligible_answer_still_asks_git_for_the_own_tests(tmp_path):
+    folder = sub(tmp_path, "q")
+    file = answered(folder)
+    with pytest.raises(AssertionError, match="red_grant asked git"):
+        red_grant(stub_wb(folder, tmp_path), TASK, BASE_REPORT, events=[*RED_STEP, record(file)])
