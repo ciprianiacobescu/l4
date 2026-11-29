@@ -7,14 +7,12 @@ from types import SimpleNamespace
 from l4.implementer.own_red import own_tests, red_ids, red_sha, red_sources, window
 from l4.state.ledger import LedgerEvent
 
-from ..verifier._integrity_helpers import Repo, new_repo
+from ..verifier._integrity_helpers import new_repo
 from ._own_red_helpers import (
     A1,
     A2,
     A3,
     A4,
-    BASE_FILES,
-    OWN,
     ev,
     git_of,
     own_repo,
