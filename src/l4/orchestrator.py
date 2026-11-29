@@ -476,10 +476,15 @@ class Orchestrator:
             try:
                 return record()
             except SpecError as exc:
-                reason = str(exc).replace(str(root) + "/", "").replace(str(s.worktree) + "/", "")
-                s.ledger.append(
-                    "guard.violation", path=rel, rule="questions file", action="ignored", reason=reason[:300]
-                )
+                reason = str(exc).replace(str(root) + "/", "").replace(str(s.worktree) + "/", "")[:300]
+                key = (rel, "questions file", reason)
+                seen = any(  # once per run: the callback and the next selection meet the same file
+                    e.type == "guard.violation" and e.run_id == s.app.run_id
+                    and (e.data.get("path"), e.data.get("rule"), e.data.get("reason")) == key
+                    for e in read_ledger(s.ref.path).events
+                )  # fmt: skip
+                if not seen:
+                    s.ledger.append("guard.violation", path=rel, rule="questions file", action="ignored", reason=reason)
                 return False
 
         def own() -> bool:

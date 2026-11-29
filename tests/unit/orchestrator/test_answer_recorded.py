@@ -459,9 +459,10 @@ def test_a_questions_file_that_cannot_be_loaded_records_nothing_and_breaks_no_pu
     assert run.raw(run.tdd.origin, "merge-base", "--is-ancestor", person.sha, BRANCH) == ""  # the push went on
     [merged] = run.events("push.merged")
     assert merged["paths"] == [QUESTIONS]
-    # a line from the callback and one from the loop's record step before its selection: both call `_record_answers`
+    # the callback and the loop's record step before its selection both meet the file: one line for the run
     violations = [e for e in run.ledger() if e["type"] == "guard.violation" and e.get("rule") == "questions file"]
-    assert violations and all(v["path"] == QUESTIONS and v["action"] == "ignored" and v["reason"] for v in violations)
+    [violation] = violations
+    assert violation["path"] == QUESTIONS and violation["action"] == "ignored" and violation["reason"]
     assert run.events("question.answered") == []
     assert [e for e in run.ledger() if e["type"] == "task.started" and e["task"] == "1.1"] == []
     assert run.code != 0 and "questions.md" in capsys.readouterr().err  # the selection's own SpecError
