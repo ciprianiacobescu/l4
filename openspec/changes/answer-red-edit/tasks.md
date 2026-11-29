@@ -127,11 +127,11 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
 
 ## 5. Docs
 
-- [ ] 5.1 Tests first, in a new `tests/unit/docs/test_answer_red_edit_docs.py` (the shape of `test_red_check_targeted_docs.py`):
+- [x] 5.1 Tests first, in a new `tests/unit/docs/test_answer_red_edit_docs.py` (the shape of `test_red_check_targeted_docs.py`):
   `docs/SPEC.md` holds L4-QMD-012, L4-IMP-123, L4-IMP-124, the scenarios SCN-QMD-32..39, SCN-IMP-653..677 and
   SCN-VER-432..434, change-table row 147, `red@15` in the three template scenarios, and no `red template's version SHALL
   be 13`; `CHANGELOG.md` has an `## Unreleased` section above the newest release with the entries below.
-- [ ] 5.2 Then check the text against the code that groups 1 to 4 left: the event fields of the ledger records paragraph,
+- [x] 5.2 Then check the text against the code that groups 1 to 4 left: the event fields of the ledger records paragraph,
   the names in row 147 and the window events. `docs/runbook.md`: add to the paragraph on answering questions that a
   person's answer to a wrong red test of the task is applied in place in the same run, and that a task whose earlier red
   test still fails ends green with a reason that names it. Run `uv run --frozen python scripts/check_spec.py

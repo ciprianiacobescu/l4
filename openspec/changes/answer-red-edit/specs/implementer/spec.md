@@ -18,4 +18,4 @@ that a person's answer grants (L4-IMP-123) SHALL be exempt. Every other test sta
 #### Scenario: SCN-IMP-655 (amended) A test that exists at the unit's base commit stays protected
 - **Given** a red step of task A whose person's answer names a file that holds a test of the unit's base commit
 - **When** red changes that test
-- **Then** the attempt fails with `guard.test_tamper{phase: "red", rule: "pre-existing test", action: "rejected"}` as before
+- **Then** the attempt fails and the test stays as it was: as `no new test` or `red broke existing tests` when the verdict does not accept the step, and with `guard.test_tamper{phase: "red", rule: "pre-existing test", action: "rejected"}` when it does (the order of L4-IMP-048)

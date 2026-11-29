@@ -72,13 +72,12 @@ copied: the second function exists today and the move only gives it a second cal
 
 - Call point (a): `_record_merged` appends `push.merged` as before and then calls `_record_answers`. `merged` is given
   the paths the merge changed (`moved.paths`); the unit's file is recorded when `<unit>/questions.md` is among them or
-  when no path is known, and each fix unit whose `questions.md` is among them is recorded with its own function. The
+  when no path is known, and each fix unit whose `questions.md` is among them is recorded with its own function (with no path, as at (b), only the unit's own file is read: a fix unit's questions are recorded by the loop of the fix unit). The
   call writes only ledger lines (no commit, no index refresh, no mirror call: the push's own `_sync_mirror()` follows),
   so it cannot add a commit to a push that is in progress. The callback catches `LedgerClosed` around both appends, `push.merged` and the record, and writes
   neither; nothing else is caught, so a bug is not hidden. (Today `push.merged` is not guarded: SCN-QMD-38 needs both.)
-  A `questions.md` that `QuestionsFile.load` cannot read raises `SpecError` (`specs/questions.py:460`, an `UnsafeFile`: a
-  symlink, a file over `MAX_QUESTIONS_BYTES`) [V]; inside a push callback that would fail the push, so the record step
-  catches `SpecError`, records nothing and appends `guard.violation{path, rule: "questions file", action: "ignored",
+  A `questions.md` that `QuestionsFile.load` cannot read raises `SpecError` (`specs/questions.py:460`, an `UnsafeFile`: a file over `MAX_QUESTIONS_BYTES`; a symlink never reaches the callback, because `_only_answers` (`vcs/race.py`) refuses to merge a path that is not a regular file, L4-RACE-001) [V]; inside a push callback that would fail the push, so the record step
+  catches `SpecError` (in the callback and at the top of each iteration), records nothing and appends, once per run for that path and reason (the callback and the next selection meet the same file), `guard.violation{path, rule: "questions file", action: "ignored",
   reason}` (the existing event of the other ignored paths; no event exists for an unreadable questions file today [V,
   grep]). The selection that follows calls `self._questions()` and raises the same `SpecError` it raises today
   (SCN-QMD-39).
@@ -99,9 +98,8 @@ fold the ledger, never the index [V], so it is cosmetic and stays out.
 
 ### D2. The grant of a red step: one eligibility function, the files that hold own tests (L4-IMP-123)
 
-`unfrozen()` is split: `eligible_answers(questions, events, scope, *, delegate_unfreeze)` returns, per question that
-passes the checks before the file is looked at, `(question, digest, answer, by)`; `unfrozen()` calls it and keeps its
-manifest part. `answer_edit.red_grant(wb, task)` (new) calls it with `delegate_unfreeze=False`, keeps the questions that
+`unfrozen()` is split: `eligible_answers(questions, events, scope, *, delegate_unfreeze, fix_unit)` returns, per question that passes the checks before the file is looked at, an `Eligible(question, digest, answer, by, profile, model)`; `unfrozen()` calls it and keeps its
+manifest part. `answer_edit.red_grant(wb, task, base_report)` (new) calls it with `delegate_unfreeze=False` and the `fix_unit` of the task's context, keeps the questions that
 the ledger records `by: human | agent` (`by_whom`), and the files that the answer names (`names_path`) and that hold an
 own test. The same actors open green and red; a delegate's accept and `answered-by-clarifier` open neither for red.
 The ledger records are matched by the question's full key: `recorded_digests` and `delegate_records` read the id alone
@@ -112,8 +110,7 @@ it with the event's (SCN-IMP-677); that changes green's reading too, as a bug fi
 files per question, as `MAX_PATHS_PER_QUESTION`.
 
 The own tests come from `own_red.own_tests(wb, task)` (new, Python only): the red ids of the window (D5) that are Python
-tests of a file in `tdd.test_globs`, present in that file at HEAD and absent at `unit_base_commit(...)` (no base commit
-known: no own test, fail closed). A test is matched by its qualified name, `module[.Class]::function` without its
+tests of a file in `tdd.test_globs`, present in that file at HEAD and absent at `unit_base_commit(...)` (no base commit known: no own test, fail closed; a base file that does not parse, a test file over 2 MiB and a file that does not parse at HEAD give no own test either). A test is matched by its qualified name, `module[.Class]::function` without its
 parameters (`named_tests.test_id` builds it from `(path, name)`), never by `tamper.names_test_id`, which compares the
 function name and ignores the class (`tamper.py:521` [V]): an own `TestA.test_foo` and a base `TestB.test_foo` of one file
 are two tests (SCN-IMP-674). There is no cap of this grant (decision 2 below): `MAX_NAMED_TESTS` keeps counting the tests of
@@ -123,30 +120,27 @@ for a file that is not Python, and the prompt section and `task.red_unfrozen` li
 ### D3. The comparison is unchanged; the grant decides what it may list (L4-IMP-123)
 
 `_preexisting_changes` keeps its job. A new `split_answered(found, grant)` beside `split_named` returns the listed tests
-that are granted and `changed`, and the rest. `refuse_tampering` (`:1798`, before the verdict) and the late check
-after `classify_red` (`still_rejected`, `:2107`) use `split_named` and then `split_answered`, so a deleted, rebound or unparsable test is refused as
-before, and so is any test outside the grant. "A helper used only by the task's own tests" needs no code of its own: the
+that are granted and `changed`, and the rest. The three places that read the comparison use `split_named` and then `split_answered`: `refuse_tampering` (`:1798`, before a hold on a pre-satisfied criterion), an early check before the verdict that refuses a named or granted test that red deleted, bound again or left unparsable (as for a named test, L4-IMP-082), and the late check after `classify_red` (`still_rejected`, `:2107`). A deleted, rebound or unparsable granted test is therefore refused before the verdict, and any test outside the grant after it, each with the reason it had: a step that only changes a protected test fails in `classify_red` first (`no new test`, or `red broke existing tests`), and `guard.test_tamper` is reached only when the verdict accepts the step. "A helper used only by the task's own tests" needs no code of its own: the
 closure of `tamper.facts_of` lists every test that reads a changed helper, so the rule is "every listed test is
 granted". A rename with an identical definition is a move and is not listed, for every test, today and after this
 change (the brief says a rename stays refused; only a rename that changes the definition does).
 
 ### D4. A corrected test is a red test of the step (L4-IMP-123)
 
-`classify_red` gets `answer_edited: Collection[str]` (the report ids that `names_test_id` maps from the granted, changed
-tests). It treats them as new tests in the three places that read `new`: the "no new test" rule (`not new and not
+`classify_red` gets `answer_edited: Collection[str]` (the report ids of the granted, changed tests, found by their qualified name `module[.Class]::function` in the base report and in the step's own: `_answer_ids` with `own_red.qualified`, never `names_test_id`, which ignores the class). It treats them as new tests in the three places that read `new`: the "no new test" rule (`not new and not
 named_proofs` at `tdd.py:602`), the passing check (`new tests passed before implementation`) and `_unfit` (the failure
 kind). `named_tracing` is not reused: it refuses a test that did not pass at the base, and an own red test failed there
 [V]. In `run_red` the ids join `new_ids` after `new_test_ids`, so the criteria check, the variant runs and `task.red_ok.tests`
 read one set; `classify_red` also leaves `answer_edited` out of `regressed`, as it does `named_changed` (a corrected own test that
 passed at the step's base, because another task's code made it pass, and fails now is a red test and not `red broke
-existing tests`, SCN-IMP-675). `record_superseded` (`:1943`) emits `tests.superseded{reason: "answer", tests, vanished, base,
+existing tests`, SCN-IMP-675). `record_superseded` (`:1943`) emits, one record per question, `tests.superseded{reason: "answer", tests, vanished, base,
 ...}` before `task.red_ok`, as it does for the other reasons (`vanished`: the granted tests' ids in the base report that the
-step's report no longer holds, for instance after a changed parametrisation), and `task.red_unfrozen` is emitted next to `named_tests.found`, before `step_or_replay`.
+step's report no longer holds, for instance after a changed parametrisation), and `task.red_unfrozen` is emitted next to `named_tests.found`, before `step_or_replay`, once per question that names a file with an own test, also when every file it names stays closed (`kept` says why).
 `stale_for` and `named_tests` are unaffected.
 
 ### D5. One window, read by R2, R3 and `resume_red` (L4-IMP-124)
 
-`own_red.window(events, task, fix_unit)` (new, pure) returns the `task.red_ok` events of the task and context after the
+`own_red.window(events, task, fix_unit, *, git)` (new, pure but for the ancestry check of `git`) returns the `task.red_ok` events of the task and context after the
 newest `task.done` of that task and context and `tasks.reopened` that names it. A `unit.retried`, `unit.resumed` or
 `unit.restarted` does not end it (decision 3 below).
 `deadline.window` cannot be used: `task.red_committed` resets it. `own_red.red_ids(events, ...)` folds the ids in ledger
@@ -163,11 +157,11 @@ which the fold subtracts. The ancestry check reads, per event, the `sha` of the
 
 ### D6. Green's required ids (L4-IMP-124)
 
-`RedOutcome` gets `required: frozenset[str]` (every id green must pass) and `earlier: Mapping[str, str]` (an id of an
-earlier step to its red commit). `run_red` fills them after the commit, `resume_red` before it builds the base, from
-`own_red.red_ids` and the red commit's own report: the report of run (a) of the red step, or, for a resumed red, the report
+`RedOutcome` gets `required: frozenset[str]` (every id green must pass), `earlier: Mapping[str, str]` (an id of an
+earlier step to its red commit) and `dropped` (the earlier ids that the red commit's report lacks). `run_red` fills them after the commit, `resume_red` before it builds the base, by
+`tdd.required_red` (the window and `own_red.red_sources`, the fold of `own_red.red_ids` that keeps each id's `task.red_ok`, and `own_red.red_sha` for its red commit) and the red commit's own report: the report of run (a) of the red step, or, for a resumed red, the report
 of the checkpoint's run (`gate.report`), one tree for both paths. A report id that report does not hold is dropped, with
-the reason `no longer exists`, and `run_green` records each dropped id once as `tests.superseded{reason: "removed"}`:
+the reason `no longer exists`, and `run_green` records each dropped id once, one record per id, as `tests.superseded{reason: "removed"}`:
 the ids of every `task.red_ok` are `must_contain` of step 3's test gate (`ladder.py:805-820`, `judge_test_gate`,
 `gates/runner.py:59`), so a dropped id that the verifier still expected would fail verification with `expected tests
 missing` [V]. This reads the test files at the red commit without parsing a language, so it holds for
@@ -178,7 +172,7 @@ targeted red (`red_check: targeted`) the step's report holds the old tests by th
 removed is seen on the next whole run [U]. `run_green` calls `green_failures(base, sorted(red.required), gate, red.superseded,
 earlier=red.earlier)`; `_green_judged` appends the earlier step's ids and the blocked-question hint to its reason. The
 recheck (`recheck_step`), `_undiscriminating`, `_hung_frozen` and the `_check_step` tuple of `loop.run_task` read
-`required` where they read `new_ids` now. In `resume_red` the earlier ids are removed from the rebuilt base too (they
+`required` where they read `new_ids` now; `_hung_frozen` also counts the test files that earlier red steps wrote (`manifest.preexisting`) as frozen, so a hung test of an earlier step is asked about like the step's own. When the failing earlier ids come from several red steps, the reason names every red commit (`red commits <a>, <b>`). In `resume_red` the earlier ids are removed from the rebuilt base too (they
 are red tests, not members of the base). `task.earlier_red` is emitted by `run_green` once per attempt when `earlier` is
 not empty or an id was dropped.
 
@@ -191,10 +185,9 @@ leads to has a working unfreeze for an earlier step's file.
 - `ladder._red_green` (`ladder.py:350`, the source of `must_contain`): `removed` removes the ids it lists, `answer` removes its
   `vanished` ids and none of its `tests` (relying on the order of the step's own `tests.superseded` and `task.red_ok`
   would be fragile), `named_by_task` removes none.
-- `integrity._answer_edits` (new, beside `_named_by_task`) maps id to question; `check_tests` adds `; changed in place,
-  allowed by a person's answer (<question>): <ids>` to its summary; `_later_red_changes` skips every recorded id today [V]; it
-  and `_superseded` now take an `answer` record's ids only for the red commit whose first parent is the record's `base`
-  (`Commit.parent`, the first parent), and match them by qualified name, because `names_test_id` ignores the class
+- `integrity._answer_edits` (new, beside `_named_by_task`) maps id to question; `check_tests` adds `; changed in place, allowed by a person's answer (<question>): <ids>` to its summary for the tests that exempted a change (changed tests only: a deleted or bound-again test stays the blocker); `_later_red_changes` skips every recorded id today [V]; it
+  takes an `answer` record's ids only for the red commit whose first parent is the record's `base` (`Commit.parent`, the
+  first parent; `_answer_records` carries the `base`, and `_superseded` leaves the `answer` records out), and matches them by qualified name, because `names_test_id` ignores the class
   (`tamper.py:521` [V]); `check_tests` passes no commit, so an `answer` record exempts no test of the unit's base. `base_tests.split_allowed` lists `<id> (changed in place, a person's answer
   allowed it, <question>)`. These three are the only readers [V, grep over `src/l4`].
 - The prompt: `prompt._answer_edit_section` (new, beside `_named_section`) with `PromptContext.answer_edits`; `red.md`
@@ -259,3 +252,4 @@ leads to has a working unfreeze for an earlier step's file.
 - The exemption and the counting of R2 for a language other than Python, and a corrected test that only a helper outside the
   test file changes.
 - A gate on the actor of a recorded answer in the selection (decision 1).
+- `config_opened` (L4-IMP-041) still matches ledger records by question id alone, not by fix unit, so the parent/fix-unit mix-up that `unfrozen()` no longer has remains there.

@@ -796,6 +796,20 @@ new run late, and the time is the difference between your clock and the forge's.
   starts a new window for that green: `task.attempts_renewed{questions, failed}` in the ledger, and the attempt numbers
   go on. Each question renews once, and a task gets at most two renewals that clear a failure between two `l4 retry`,
   `l4 resume` or `l4 restart`. An answer that unfreezes nothing renews nothing (L4-IMP-104).
+- From the next release, a run that merges your answer while it works records it (`question.answered`) before it
+  starts the task again that the question held. The unfreeze of the answer, the label `l4:needs-answers` and `l4
+  status` then agree in the same run (L4-QMD-012). A `questions.md` that the run cannot read is noted once as
+  `guard.violation` with `rule: questions file`, and the run stops on it as before.
+- From the next release, an answer can correct a wrong red test of the same task in place. When the test is a Python
+  test that the task's own red step wrote, and your answer names its test file, red changes that test and not a copy
+  (`task.red_unfrozen` before the step, `tests.superseded` with `reason: answer` before `task.red_ok`). The answer
+  lets red correct the test in place only: red still cannot change a test of the base, of another task or of the
+  parent unit, and a test file of another language is opened for green only (L4-IMP-123).
+- From the next release, green needs every red test of the task to pass, not only the tests of the last red step.
+  When an earlier red step wrote a test that still fails, the reason of the failed attempt says `written by an earlier
+  red step of this task` and names its red commit. If no change of the code can make the test pass, the agent reports
+  `blocked`. Answer that question and name the test file. A red test that no longer exists is dropped and is listed in
+  `task.earlier_red` (L4-IMP-124).
 - From 0.4.60, before red, green or a fix chore fails an attempt only because one to five pre-existing tests failed,
   it runs its test gate once more (`test-recheck`). A test that passes there does not fail the attempt, and
   `verification.md` lists it under `Pre-existing tests that passed on a task step's re-run`. A test that fails again
@@ -958,7 +972,7 @@ start one on the base branch only when the forge token is set, and otherwise pri
    line after `pushed …`: `[l4] questions: run <id> works on <unit> (started <n> min ago): it takes this answer at its
    next push, or the next run does`. The answer is written and pushed, and nothing else is needed: the run merges your
    commit into its own work at its next push of the unit branch (a merge commit of the harness; `push.merged` in its
-   ledger) and its next step reads the answer, or the next run reads it. Do not wait for the run to end, and do not
+   ledger) and its next step reads the answer, or the next run reads it. The run records it before it starts the task again that the question held (L4-QMD-012). Do not wait for the run to end, and do not
    answer again. The line is information only. It does not appear for a run that has ended without a record (older than
    its job timeout plus 5 minutes, or its CI run is completed), and the command refuses no answer for it. Only what you
    push to the `questions.md` of the unit (or of its fix units) is merged this way: if you push other files to the

@@ -3,7 +3,7 @@
 ### Requirement: L4-VER-032 (amendment, a record of reason `answer`)
 A test that a `tests.superseded{reason: "answer"}` event names, matched by its qualified name, SHALL be allowed and listed
 by the check of a later red step's change of an earlier step's test for the red commit whose first parent is the record's
-`base` only, and SHALL stay among the tests the verifier expects from `task.red_ok`; the record's `vanished` ids and the ids of
+`base` only (changed tests only: a deleted test stays the blocker), and SHALL stay among the tests the verifier expects from `task.red_ok`; the record's `vanished` ids and the ids of
 a record of reason `removed` SHALL NOT be expected (`ladder._red_green`).
 
 #### Scenario: SCN-VER-432 (+) A red step's in-place correction that a person's answer allowed is accepted and listed
