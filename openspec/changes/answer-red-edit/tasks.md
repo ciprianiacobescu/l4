@@ -35,7 +35,7 @@ clones) and `tests/unit/orchestrator/test_feedback_reentry.py`. R2 and R3 tests 
   something. Run `test_answer_recorded.py`, then `test_answer_push_merge.py`, `test_feedback_reentry.py`,
   `tests/unit/clarifier/test_clarifier_run.py` and `tests/unit/verifier/test_fixloop.py`, one at a time: nothing of
   them changes.
-- [ ] 1.3 Read `Orchestrator.close()` and `_publish_failed_tail` and say, in a test of 1.1 (SCN-QMD-38), that a record
+- [x] 1.3 Read `Orchestrator.close()` and `_publish_failed_tail` and say, in a test of 1.1 (SCN-QMD-38), that a record
   that no push carried is not in the lock ref's pending ledger (`state.pending.failed_push_tail` keeps only the lines the
   branch has, `budget.cost`, `lock.released` and `run.finished`). If it keeps the new line, change the filter and
   record it in `design.md`.
