@@ -57,6 +57,7 @@ from l4.gates.junit import TestCase, TestReport, fold_subtest_id
 from l4.gates.runner import GateResult
 from l4.gates.trace import trace_env
 from l4.implementer import own_red, red_check, resultalias
+from l4.implementer.answer_edit import AnswerEdit, red_grant
 from l4.implementer.base_run import VIA as BASE_VIA
 from l4.implementer.base_run import BaseRunResult, combine, confirmed_by_base_run
 from l4.implementer.browser_tests import (
@@ -570,6 +571,7 @@ def classify_red(
     named_other: Collection[str] = (),
     named_unchanged: Collection[str] = (),
     named_proofs: Collection[str] = (),
+    answer_edited: Collection[str] = (),
 ) -> RedVerdict:
     """The failure reasons, in order (design D3.4); the first that holds is returned. `superseded`: the stale tests
     of a reopened task (`stale_tests`, L4-OPS-015) may be gone or fail, they are not regressions. `named_changed`:
@@ -581,14 +583,18 @@ def classify_red(
     lines nor in their file's shared lines: when one of them is among the regressed ids of `red broke existing tests`,
     the reason says why and what to do (L4-IMP-089). `named_proofs`: the changed named tests that count for a cited
     criterion (`named_tracing`, L4-IMP-093): a step with no new test and one of them is no "no new test" step.
-    `allowed_passing`: the new tests of a confirmed pre-satisfied criterion may pass. `failure_kinds`: every other new
-    test must fail by assertion or with the stub's NotImplementedError; any other error is reported by name (SPEC
-    check 3). `excerpt` turns the named tests into the failure text of the retry prompt."""
+    `answer_edited`: the report ids of the task's own earlier red tests that this step changed in place under a person's
+    answer (`answer_edit.red_grant`, L4-IMP-123, D4): each counts as a new test, in the "no new test" rule, in the
+    passing check and in the failure kind, and none is a regression, even one that passed at the step's base (another
+    task's code can make it pass). `allowed_passing`: the new tests of a confirmed pre-satisfied criterion may pass.
+    `failure_kinds`: every other new test must fail by assertion or with the stub's NotImplementedError; any other
+    error is reported by name (SPEC check 3). `excerpt` turns the named tests into the failure text of the retry
+    prompt."""
 
     def why(ids: Sequence[str]) -> str:
         return excerpt(head, ids) if excerpt is not None else ""
 
-    new = new_test_ids(base, head)
+    new = new_test_ids(base, head) | {i for i in answer_edited if i in head.tests}
     broken_modules = set(head.collection_errors) - set(base.collection_errors)
     if not new and not test_files_changed and not tests_added and not broken_modules:
         return RedVerdict(False, "no tests added")
@@ -602,7 +608,7 @@ def classify_red(
         i for i in base.ids_with("passed")
         if (i not in head.tests or head.tests[i].status != "passed") and i not in superseded
         and not any(names_test_id(i, path, name) for path, name in named_changed)
-        and not (i in named_other and i in head.tests)
+        and not (i in named_other and i in head.tests) and i not in answer_edited
     )  # fmt: skip
     if not new and not broken_modules and regressed:  # live M1.11 job 5810: an existing test edited in place
         return RedVerdict(
@@ -1444,7 +1450,9 @@ _PREEXISTING_ADVICE = (
     "file. A statement that is not a plain definition (a call at import, a computed constant, a logger) reaches every "
     "test of its file: compute the value inside the new test, or put the new tests in a new file. If an existing test "
     "is wrong, report status blocked with a question that names it. A test that the task's text or a criterion names "
-    "(path::name) may be changed in place; name it there if it must change."
+    "(path::name) may be changed in place; name it there if it must change. An existing test that this task's own red "
+    "step wrote, and that a person's answer to your question named, may be changed in place too: the prompt lists it "
+    'under "Existing tests this answer lets you correct".'
 )
 
 
@@ -1503,12 +1511,32 @@ def split_named(found: Sequence[Tampered], named: NamedTests) -> tuple[list[Tamp
     return [t for t in found if t not in allowed], allowed
 
 
+def _answer_ids(changed: Sequence[Tampered], base: TestReport, head: TestReport) -> set[str]:
+    """The report ids, of the base run and of the step's own, that name an own test red changed in place under an answer
+    (by file and qualified name `module[.Class]::function`, never by the function name alone): a parametrised test gives
+    several, and an old id that the step no longer reports is one of them."""
+    wanted = {test_id(t.path, t.name) for t in changed}
+    return {i for i in {*base.tests, *head.tests} if own_red.qualified(i) in wanted} if wanted else set()
+
+
+def split_answered(found: Sequence[Tampered], grant: AnswerEdit) -> tuple[list[Tampered], list[Tampered]]:
+    """(still rejected, own tests changed in place). A test that a person's answer grants (`answer_edit.red_grant`,
+    matched by file and qualified name) and that red changed in place is allowed (L4-IMP-123); one that red deleted,
+    bound again or left unparsable is not, and neither is any test outside the grant."""
+    pairs = set(grant.tests)
+    allowed = [t for t in found if t.kind == "changed" and (t.path, t.name) in pairs]
+    return [t for t in found if t not in allowed], allowed
+
+
 def preexisting_test_changes(
-    wb: Workbench, task: Task, base: str, stale: StaleTests | None, named: NamedTests | None = None
-) -> list[Tampered]:
+    wb: Workbench, task: Task, base: str, stale: StaleTests | None, named: NamedTests | None = None,
+    answered: AnswerEdit | None = None,
+) -> list[Tampered]:  # fmt: skip
     """L4-IMP-048: the tests that existed at `base` and that this red step changed, bound again or deleted (see
-    `_preexisting_changes`). `named`: a test the task's reviewed text names may be changed in place, never removed."""
-    return split_named(_preexisting_changes(wb, task, base, stale), named or NamedTests())[0]
+    `_preexisting_changes`). `named`: a test the task's reviewed text names may be changed in place, never removed.
+    `answered`: so may an own test that a person's answer grants (L4-IMP-123)."""
+    rest = split_named(_preexisting_changes(wb, task, base, stale), named or NamedTests())[0]
+    return split_answered(rest, answered)[0] if answered is not None else rest
 
 
 def named_other_changed(
@@ -1798,6 +1826,12 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
         wb.emit("named_tests.found", task=task.key, tests=list(listing), source=listed.source)
     for token, why in listed.kept:  # the names the text used that opened nothing: a person can see which and why
         wb.emit("named_tests.kept", task=task.key, token=token, reason=why)
+    grant = red_grant(wb, task, base_report)  # L4-IMP-123: the own tests a person's answer lets red correct in place
+    for g in grant.grants:  # `kept` is recorded even when nothing opens: it is the only place that says why
+        wb.emit(
+            "task.red_unfrozen", task=task.key, question=g.question, answer_sha256=g.digest, by=g.by,
+            paths=list(g.paths), tests=list(g.ids), kept=[{"path": p, "why": why} for p, why in g.kept],
+        )  # fmt: skip
     step = step_or_replay(wb, "red", task, attempt, previous_failure, stale=stale, named=listed)
     if step.kind != "ok":
         wb.discard_changes()
@@ -1828,7 +1862,7 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
         )
 
     def refuse_tampering() -> RedOutcome | None:  # before a hold: the person is never shown a tampering step
-        found = preexisting_test_changes(wb, task, base, stale, listed)
+        found = preexisting_test_changes(wb, task, base, stale, listed, grant)
         return _reject_preexisting(wb, found) if found else None
 
     def static_gates() -> RedOutcome | None:
@@ -1855,12 +1889,18 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
     gate, report = ran.gate, ran.report
     check_keys = ran.recorded(wb)  # task.red_ok's `check` and `files`: nothing for a `full` configuration (L4-IMP-120)
     head_s = gate.seconds if ran.check == "full" else 0.0  # a targeted run never bounds a whole-suite run
-    new_ids = new_test_ids(base_report, report)
     criteria = wb.provider.criteria(wb.ref)
     family = {c.id for c in criteria}
-    # the named tests red changed in place (L4-IMP-082, L4-IMP-089), found once: the test files do not change below
-    # (the variant runs swap production files and put them back byte for byte)
-    named_in_place = split_named(_preexisting_changes(wb, task, base, stale), listed)[1] if listed.tests else []
+    # the named tests red changed in place (L4-IMP-082, L4-IMP-089) and the own tests it changed under a person's
+    # answer (L4-IMP-123), found once: the test files do not change below (the variant runs swap production files and
+    # put them back byte for byte)
+    in_place = _preexisting_changes(wb, task, base, stale) if listed.tests or grant.tests else []
+    named_in_place = split_named(in_place, listed)[1] if listed.tests else []
+    answer_in_place = split_answered(split_named(in_place, listed)[0], grant)[1] if grant.tests else []
+    answer_ids = _answer_ids(answer_in_place, base_report, report)
+    new_ids = new_test_ids(base_report, report) | {
+        i for i in answer_ids if i in report.tests
+    }  # D4: red tests of the step
     other_in_place = named_other_changed(wb, base, listed, base_report, report) if listed.other else []
     named = named_tracing(  # L4-IMP-093: which of them trace a cited criterion like a new test
         named_in_place, other_in_place, base_report, report, family, cap_universe(wb.provider, family),
@@ -1871,7 +1911,8 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
     # need no new test in any task, and a passing new test of one is confirmed by the base specs without a run
     changed_named = {  # the report ids of the named tests red changed in place: no evidence of the base any more
         test for test in report.tests
-        if test in other_in_place or any(names_test_id(test, t.path, t.name) for t in named_in_place)
+        if test in other_in_place or test in answer_ids
+        or any(names_test_id(test, t.path, t.name) for t in named_in_place)
     }  # fmt: skip
     on_base = unchanged_on_base(wb, criteria, base_report, report, changed_named) if family else {}
     exempt = unchanged_criteria(wb, task, base_report) | set(on_base)
@@ -1983,6 +2024,18 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
                 "tests.superseded", task=task.key, tests=sorted({test_id(t.path, t.name) for t in named_changed}),
                 criteria=[], reason="named_by_task", source=listed.source, language="python",
             )  # fmt: skip
+        claimed: set[tuple[str, str]] = set()
+        for g in grant.opened:  # one record per question, each corrected test under the first answer that grants it
+            mine = [t for t in answer_in_place if (t.path, t.name) in set(g.tests) and (t.path, t.name) not in claimed]
+            claimed |= {(t.path, t.name) for t in mine}
+            ids = _answer_ids(mine, base_report, report)
+            if mine:
+                wb.emit(
+                    "tests.superseded", task=task.key, tests=sorted(i for i in ids if i in report.tests), criteria=[],
+                    reason="answer", question=g.question, answer_sha256=g.digest, base=base,
+                    vanished=sorted(i for i in ids if i in base_report.tests and i not in report.tests),
+                    language="python",
+                )  # fmt: skip
         changed_other = [(language_of(path), test) for path, test in listed.other if test in other_changed]
         for language in sorted({language for language, _ in changed_other}):
             wb.emit(
@@ -2136,13 +2189,13 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
     allowed = {t for tests in pre_satisfied.values() for t in tests}
     # only a counted named test that traces a CITED criterion is a red test of this step (L4-IMP-093, SCN-IMP-440)
     named_proofs = tuple(sorted({t for tests in tracing.values() for t in tests if t in counted}))
-    still_rejected = preexisting_test_changes(wb, task, base, stale, listed)
+    still_rejected = preexisting_test_changes(wb, task, base, stale, listed, grant)
     other_unchanged = [  # named, failing and not changed by red: the verdict says what to do (D3)
         t for t in listed.other_ids() if t not in other_in_place and t in report.tests
         and report.tests[t].status in ("failed", "error")
     ]  # fmt: skip
-    if broken := [t for t in still_rejected if (t.path, t.name) in set(listed.tests)]:
-        return _reject_preexisting(wb, broken)  # a named test is changed in place, never removed: before the verdict
+    if broken := [t for t in still_rejected if (t.path, t.name) in {*listed.tests, *grant.tests}]:
+        return _reject_preexisting(wb, broken)  # a named or granted test is changed in place, never removed: first
 
     def judge(judged: TestReport) -> RedVerdict:
         return classify_red(
@@ -2150,7 +2203,7 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
             failure_kinds=True, allowed_passing=allowed, excerpt=excerpter(wb),
             rules=trace_rules(wb.cfg.gates.test.command), superseded=stale.tests if stale else (),
             named_changed=[(t.path, t.name) for t in named_in_place], named_other=other_in_place,
-            named_unchanged=other_unchanged, named_proofs=named_proofs,
+            named_unchanged=other_unchanged, named_proofs=named_proofs, answer_edited=answer_ids,
         )  # fmt: skip
 
     verdict = judge(report)
@@ -2232,7 +2285,7 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
         return out
     new_tests = frozenset(new_ids)
     notes = result.notes_for_verifier  # the schema caps it at 2000 characters
-    if tracing and not open_criteria and not (named_changed or other_changed):
+    if tracing and not open_criteria and not (named_changed or other_changed or answer_in_place):
         # every cited criterion is pre-satisfied: the harness has proved it (L4-IMP-003). A named test that red
         # changed fails now and only green makes it pass, so the task is no already-satisfied one (L4-IMP-089)
         return finish_already_satisfied(proofs)

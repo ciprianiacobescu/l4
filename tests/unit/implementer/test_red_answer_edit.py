@@ -195,7 +195,7 @@ def test_a_helper_that_only_the_own_tests_read_is_corrected_in_place(make_bench)
 def test_a_test_of_the_unit_base_stays_protected_beside_the_grant(make_bench):  # SCN-IMP-655
     bench = bench_of(
         make_bench,
-        lambda original: [first(), step(widget((1,)), **{BASE_TEST: original.replace("== 3.75", "== 3.76")})],
+        lambda original: [first(), step(widget((1,)), **{BASE_TEST: original.replace("== 3.75", "== 3.75 or True")})],
     )
     assert run_red(bench.wb, TASK, attempt=1).status == "ok"
     head = answer(bench, names=(WIDGET, BASE_TEST))
@@ -221,7 +221,10 @@ def test_a_base_test_of_a_shared_file_is_named_alone(make_bench):  # SCN-IMP-655
         make_bench,
         lambda original: [
             first(in_the_base_file(original), path=BASE_TEST),
-            step(in_the_base_file(original).replace("== 8.0", "== 9.0").replace("== 3.75", "== 3.76"), path=BASE_TEST),
+            step(
+                in_the_base_file(original).replace("== 8.0", "== 9.0").replace("== 3.75", "== 3.75 or True"),
+                path=BASE_TEST,
+            ),
             step(in_the_base_file(original).replace("== 8.0", "== 9.0"), path=BASE_TEST, criteria=(KNOWN,)),
         ],
     )
@@ -272,7 +275,7 @@ def test_a_statement_that_every_test_reaches_keeps_the_attempt_rejected(make_ben
 
 
 def test_a_corrected_test_that_passes_fails_the_attempt(make_bench):  # SCN-IMP-658
-    passing = widget().replace('apply_discount(10.0, "SAVE10") == 8.0', "True")
+    passing = widget((2,)).replace('apply_discount(10.0, "SAVE10") == 8.0', "True")  # a2 fails: no pre-satisfied run
     bench = started(make_bench, [first(), step(passing)])
     head = answer(bench)
     out = run_red(bench.wb, TASK, attempt=2)

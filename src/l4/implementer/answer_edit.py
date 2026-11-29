@@ -24,7 +24,8 @@ from l4.state.ledger import LedgerEvent
 @dataclass(frozen=True)
 class RedGrant:
     """One answer's grant: `paths` the files it names that hold own tests, `tests` those tests (`(path, name)`) and
-    `ids` the ids of the step's base report that name one of them."""
+    `ids` the ids of the step's base report that name one of them. An answer that names a file and opens none has no
+    `paths`: only `kept` says why."""
 
     question: str
     digest: str
@@ -32,6 +33,7 @@ class RedGrant:
     paths: tuple[str, ...]
     tests: tuple[Pair, ...]
     ids: tuple[str, ...] = ()
+    kept: tuple[tuple[str, str], ...] = ()  # (path, why) of a file this answer names that stays closed
 
 
 @dataclass(frozen=True)
@@ -41,7 +43,10 @@ class AnswerEdit:
     `(path, why)` for a file an answer names that stays closed. Empty when nothing is granted."""
 
     grants: tuple[RedGrant, ...] = ()
-    kept: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def kept(self) -> tuple[tuple[str, str], ...]:
+        return tuple(k for g in self.grants for k in g.kept)
 
     @property
     def tests(self) -> tuple[Pair, ...]:
@@ -52,23 +57,25 @@ class AnswerEdit:
         return tuple(sorted({i for g in self.grants for i in g.ids}))
 
     @property
+    def opened(self) -> tuple[RedGrant, ...]:
+        """The grants that open a file."""
+        return tuple(g for g in self.grants if g.paths)
+
+    @property
     def files(self) -> tuple[str, ...]:
-        return tuple(sorted({p for g in self.grants for p in g.paths}))
+        return tuple(sorted({p for g in self.opened for p in g.paths}))
 
     @property
     def question(self) -> str | None:
-        return ", ".join(g.question for g in self.grants) or None
+        return ", ".join(g.question for g in self.opened) or None
 
     @property
     def digest(self) -> str | None:
-        return self.grants[0].digest if self.grants else None
+        return self.opened[0].digest if self.opened else None
 
     @property
     def by(self) -> str | None:
-        return self.grants[0].by if self.grants else None
-
-    def __bool__(self) -> bool:
-        return bool(self.grants or self.kept)
+        return self.opened[0].by if self.opened else None
 
 
 def red_grant(
@@ -94,12 +101,12 @@ def red_grant(
         by_file.setdefault(path, []).append((path, name))
     scope = task_scope(wb.provider.tasks(wb.ref), task.key)
     grants: list[RedGrant] = []
-    kept: list[tuple[str, str]] = []
     for entry in eligible_answers(file.questions, events, scope, fix_unit=wb.event_context.get("fix_unit") or None):
+        kept: list[tuple[str, str]] = []
         named = narrow_named(entry.question, [p for p in sorted(by_file) if names_path(entry.answer, p)], kept)
-        if named:
-            tests = tuple(pair for path in named for pair in by_file[path])
-            wanted = {test_id(path, name) for path, name in tests}
-            ids = tuple(sorted(i for i in base_report.tests if qualified(i) in wanted))
-            grants.append(RedGrant(entry.question.id, entry.digest, entry.by, tuple(named), tests, ids))
-    return AnswerEdit(tuple(grants), tuple(kept))
+        tests = tuple(pair for path in named for pair in by_file[path])
+        wanted = {test_id(path, name) for path, name in tests}
+        ids = tuple(sorted(i for i in base_report.tests if qualified(i) in wanted))
+        if named or kept:
+            grants.append(RedGrant(entry.question.id, entry.digest, entry.by, tuple(named), tests, ids, tuple(kept)))
+    return AnswerEdit(tuple(grants))
