@@ -485,3 +485,34 @@ def test_a_corrected_test_that_passed_at_the_base_is_no_regression(make_bench): 
     assert out.status == "ok", out.reason
     assert "tests.test_widget::test_a3" in out.new_ids
     assert superseded(bench)[0]["tests"] == ["tests.test_widget::test_a3"]
+
+
+# ---- SCN-IMP-677 at green: a fix unit's task reads its own record only ----
+
+
+def green_correcting() -> Step:
+    return Step(writes={WIDGET: widget((1, 2, 3), count=3), "src/pytdd/pricing.py": IMPL}, structured=result("green"))
+
+
+def fix_unit_green(make_bench, *, record_of: str | None):
+    """A fix unit's task: red wrote three wrong tests, a person answered Q-001 naming their file, and green corrects
+    them. `record_of`: the `fix_unit` of the ledger record (None: the parent unit's own record)."""
+    bench = make_bench([first(widget(count=3)), green_correcting()])
+    bench.wb.event_context = {"fix_unit": FIX}
+    red = run_red(bench.wb, TASK, attempt=1)
+    assert red.status == "ok", red.reason
+    answer(bench, fix_unit=record_of)
+    return bench, run_green(bench.wb, TASK, red, attempt=1)
+
+
+def test_the_parents_record_does_not_unfreeze_a_fix_units_green(make_bench):  # SCN-IMP-677
+    bench, green = fix_unit_green(make_bench, record_of=None)
+    assert green.status == "failed" and bench.events("task.unfrozen") == []
+    assert (bench.wb.worktree / WIDGET).read_text() == widget(count=3)  # the frozen test was put back
+
+
+def test_a_fix_units_own_record_unfreezes_its_green(make_bench):  # SCN-IMP-677
+    bench, green = fix_unit_green(make_bench, record_of=FIX)
+    assert green.status == "ok", green.reason
+    [unfrozen] = bench.events("task.unfrozen")
+    assert unfrozen["paths"] == [WIDGET] and unfrozen["reason"] == "human_answer" and unfrozen["fix_unit"] == FIX

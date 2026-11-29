@@ -18,6 +18,7 @@ from l4.implementer.named_tests import test_id
 from l4.implementer.tamper import facts_of
 from l4.security.protected import glob_match
 from l4.state.ledger import LedgerEvent, read_ledger
+from l4.vcs.authorship import commit_records, is_harness
 from l4.vcs.git import Git
 from l4.vcs.unit_base import unit_base_commit
 
@@ -136,6 +137,32 @@ def qualified(report_id: str) -> str | None:
     (a path with a slash) or one that is no id of a function."""
     head, sep, tail = report_id.split("[", 1)[0].rpartition("::")
     return f"{head}::{tail}" if sep and head and tail and "/" not in head else None
+
+
+def _file_of_id(git: Git, sha: str, test: str) -> str | None:
+    """The file that held the test `test` at the red commit `sha`: the path before `::` of the id of another language,
+    or, for a Python id `module[.Class]::function`, the longest module prefix that is a file of that commit."""
+    where = test.partition("::")[0]
+    if "/" in where:
+        return where
+    q = qualified(test)
+    if q is None:
+        return None
+    rows = set(git.run("ls-tree", "-r", "--name-only", sha, check=False).stdout.splitlines())
+    return next(iter(_candidate_files({q}, rows)), None)
+
+
+def removed_by_person(git: Git, sha: str, test: str) -> bool:
+    """True when the test `test`, recorded by the red commit `sha`, may be said to have been removed by a person
+    (L4-IMP-124): the newest commit since `sha` that touched the test's file is not the harness's (`is_harness`, the
+    author rule that `integrity._last_by_people` reads). A harness commit that moved the test or deleted its file, a
+    file that no commit touched (the test is not collected, or skipped) and a file that cannot be found all leave it
+    a test to pass."""
+    file = _file_of_id(git, sha, test)
+    if file is None:
+        return False
+    newest = commit_records(git, "--max-count=1", f"{sha}..HEAD", "--", f":(literal){file}")
+    return bool(newest) and not is_harness(newest[0])
 
 
 def own_tests(wb: Any, task: Any, events: Sequence[LedgerEvent] | None = None) -> tuple[Pair, ...]:

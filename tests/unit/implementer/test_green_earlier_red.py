@@ -30,7 +30,7 @@ from l4.verifier.ladder import _red_green
 
 from ..verifier._integrity_helpers import new_repo
 from ._own_red_helpers import A1, A2, A3, A4, ev, git_of, red_commit, two_steps
-from .conftest import HEADER, KNOWN, KNOWN_TEST, STUB, TESTS, UNKNOWN, UNKNOWN_TEST, green_step, red_step, result
+from .conftest import HEADER, KNOWN, KNOWN_TEST, STUB, TESTS, UNKNOWN_TEST, green_step, red_step, result
 
 TASK = Task("1.1", "1.1", "1.1 Add `apply_discount`", False, " ", 0, 3, 3)
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -129,11 +129,60 @@ def test_every_red_id_of_the_window_is_required_and_the_earlier_ones_name_their_
     assert found.dropped == ()
 
 
-def test_an_earlier_id_that_the_red_commits_report_lacks_is_dropped(steps):  # SCN-IMP-666
+def test_an_earlier_id_that_a_person_removed_is_dropped(steps):  # SCN-IMP-666, decision 1 of the review
+    steps.repo.write({"tests/test_widget.py": "def test_a4():\n    assert 0\n"})
+    steps.repo.commit_as_human("a person removes test_a1 and test_a2")  # the last change of the file is a person's
     found = required(steps.repo, steps.events, {A4}, {A1, A4})
-    assert found.ids == {A1, A4}
-    assert found.earlier == {A1: steps.red1}
-    assert found.dropped == (A2,)
+    assert found.ids == {A1, A4} and found.dropped == (A2,)
+
+
+def test_an_earlier_id_that_the_report_lacks_stays_required_when_only_the_harness_touched_its_file(steps):
+    found = required(steps.repo, steps.events, {A4}, {A1, A4})  # red 2, a harness commit, was the last to change it
+    assert found.ids == {A1, A2, A4} and found.dropped == ()
+    assert found.earlier[A2] == steps.red1
+
+
+def test_a_file_that_nobody_touched_since_the_red_commit_keeps_the_id_required(tmp_path, git_environ):
+    repo, base = new_repo(tmp_path, git_environ, {"README.md": "x\n"})
+    red1 = red_commit(repo, "A", text="def test_a1():\n    assert 0\n")
+    events = [
+        ev(1, "task.red_ok", task="A", base=base, tests=[A1]),
+        ev(2, "task.red_committed", task="A", base=base, sha=red1),
+    ]
+    found = required(repo, events, {A4}, {A4})  # not collected, not run: nobody removed it
+    assert found.ids == {A1, A4} and found.dropped == ()
+
+
+TS = "tests/widget.test.ts"
+TS_ID = f"{TS}::wrong"
+
+
+def ts_unit(tmp_path, git_environ):
+    """A TypeScript earlier red test of task A, written by a harness red commit; returns the repo and the events."""
+    repo, base = new_repo(tmp_path, git_environ, {"README.md": "x\n"})
+    repo.write({TS: "it('wrong', () => expect(1).toBe(2))\n"})
+    red1 = repo.commit("red A", task="A", tdd="red")
+    events = [
+        ev(1, "task.red_ok", task="A", base=base, tests=[TS_ID]),
+        ev(2, "task.red_committed", task="A", base=base, sha=red1),
+    ]
+    return repo, events
+
+
+def test_a_non_python_earlier_test_that_a_harness_step_deleted_stays_required(tmp_path, git_environ):
+    repo, events = ts_unit(tmp_path, git_environ)
+    repo.delete(TS)
+    repo.commit("red A again", task="A", tdd="red")
+    found = required(repo, events, {A4}, {A4})
+    assert TS_ID in found.ids and found.dropped == ()
+
+
+def test_a_non_python_earlier_test_that_a_person_deleted_is_dropped(tmp_path, git_environ):
+    repo, events = ts_unit(tmp_path, git_environ)
+    repo.delete(TS)
+    repo.commit_as_human("a person deletes it")
+    found = required(repo, events, {A4}, {A4})
+    assert TS_ID not in found.ids and found.dropped == (TS_ID,)
 
 
 def test_the_latest_steps_ids_are_never_dropped(steps):
@@ -328,22 +377,26 @@ def test_a_test_a_person_removed_is_dropped_named_and_recorded_once(make_bench):
     assert judge_test_gate(0, report(**{KNOWN_ID: "passed", MORE_ID: "passed"}), expected) == (True, "")
 
 
-def test_a_test_that_the_red_step_itself_moved_is_dropped_not_required(make_bench):  # SCN-IMP-666
-    moved = Step(  # the same definition in another file: a move (L4-IMP-047), the old id is gone from the report
-        writes={TEST_FILE: HEADER + KNOWN_TEST, "tests/test_moved.py": HEADER + UNKNOWN_TEST},
-        structured=result("red", criteria_ids=[UNKNOWN]),
+def test_a_test_that_the_red_step_itself_moved_stays_required(make_bench):  # decision 1 of the review: no laundering
+    moved = Step(  # the same definition in a file that is never collected: a move (L4-IMP-047), the old id is gone
+        writes={
+            TEST_FILE: HEADER + KNOWN_TEST,
+            "tests/moved_cases.py": HEADER + UNKNOWN_TEST,
+            "tests/test_more.py": MORE,
+        },
+        structured=result("red", criteria_ids=[KNOWN]),
     )
     bench = make_bench([red_step(), moved, green_step()])
     red1 = run_red(bench.wb, TASK, attempt=1)
     assert red1.status == "ok", red1.reason
     red = run_red(bench.wb, TASK, attempt=2)
     assert red.status == "ok", red.reason
-    assert red.new_ids == {"tests.test_moved::test_unknown_code"}
-    assert red.dropped == (UNKNOWN_ID,) and red.required == {KNOWN_ID, *red.new_ids}
-    assert red.earlier == {KNOWN_ID: red1.sha}
+    assert red.dropped == () and UNKNOWN_ID in red.required  # only a person's commit releases an id
+    assert red.earlier[UNKNOWN_ID] == red1.sha
     done = run_green(bench.wb, TASK, red, attempt=1)
-    assert done.status == "ok", done.reason
-    assert [e["tests"] for e in bench.events("tests.superseded") if e["reason"] == "removed"] == [[UNKNOWN_ID]]
+    assert done.status == "failed" and done.reason.startswith("red tests still failing: ")
+    assert UNKNOWN_ID in done.reason and f"red commit {red1.sha[:10]}" in done.reason
+    assert [e for e in bench.events("tests.superseded") if e["reason"] == "removed"] == []
 
 
 def test_a_resumed_red_requires_the_same_ids_and_holds_none_in_its_base(make_bench):  # SCN-IMP-667

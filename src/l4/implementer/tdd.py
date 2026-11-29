@@ -2458,8 +2458,10 @@ def required_red(
     and the ids of the earlier red steps of its window (`own_red.window`, folded by `own_red.red_ids`: less the stale,
     removed and vanished ids of `tests.superseded` records), less the ones that `report` lacks. `report` is the one run
     of the step's own red commit (run (a) of the step, or the run at the checkpoint of a resumed red): an earlier id
-    that it does not hold was removed by a person, or moved by the step, and could never pass green (`dropped`). The
-    ledger is read from the run's files when `events` is None."""
+    that it does not hold is `dropped` only when a person's commit removed or changed its file since the red commit
+    that recorded it (`own_red.removed_by_person`); an id that a harness step moved or deleted stays required, so that
+    a step cannot release its own earlier test (green fails naming it). The ledger is read from the run's files when
+    `events` is None."""
     events = _ledger_events(wb) if events is None else events
     new = frozenset(new_ids)
     steps = own_red.window(events, task.key, wb.event_context.get("fix_unit"), git=wb.git)
@@ -2470,11 +2472,15 @@ def required_red(
     for test, event in own_red.red_sources(events, within=steps).items():
         if test in new:
             continue
-        if test not in report.tests:
-            dropped.append(test)
-            continue
         if id(event) not in commits:
             commits[id(event)] = own_red.red_sha(wb.git, events, event) or ""
+        if (
+            test not in report.tests
+            and commits[id(event)]
+            and own_red.removed_by_person(wb.git, commits[id(event)], test)
+        ):
+            dropped.append(test)
+            continue
         ids.add(test)
         earlier[test] = commits[id(event)]
     return RequiredRed(frozenset(ids), earlier, tuple(sorted(dropped)))
@@ -3023,6 +3029,7 @@ def _unfreeze_parts(wb: Workbench, task: Task, manifest: FreezeManifest) -> tupl
             manifest,
             delegate_unfreeze=switch,
             fix_task=read_fix_marker(wb.ref.path) is not None,
+            fix_unit=wb.event_context.get("fix_unit") or None,  # a record of the parent's Q-001 is no fix unit's
         )
     named = named_task_text(wb, task)
     if named is None:
