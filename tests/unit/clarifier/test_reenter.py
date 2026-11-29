@@ -229,3 +229,22 @@ def test_reenter_records_the_marker(repo: Path):
     writer.finish(0)
     (event,) = events(repo, "question.answered")
     assert event["by"] == "agent" and event["marker"] == "CLAUDECODE" and "profile" not in event
+
+
+def test_a_warning_about_the_questions_file_is_logged_once_per_run(tmp_path: Path, caplog: pytest.LogCaptureFixture):
+    """The loop of a run records answers before each selection (L4-QMD-012), so `reenter` meets the same problem of the
+    file again and again: it warns once per run and question, whichever `Clarifier` asks."""
+    ask(tmp_path, "1.1")
+    edit(tmp_path, "Q-001", status="answered")  # no answer text: an empty answer
+    writer = LedgerWriter.open(tmp_path, UNIT, "r-20261004T0100Z-0001", redactor=REDACTOR)
+
+    def warned() -> list[str]:
+        return [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and "Q-001" in r.getMessage()]
+
+    with caplog.at_level("WARNING"):
+        for clarifier in (Clarifier(tmp_path, writer), Clarifier(tmp_path, writer), Clarifier(tmp_path, writer)):
+            clarifier.reenter((), refresh_index=False)
+        assert len(warned()) == 1 and "empty answer" in warned()[0]
+        other = LedgerWriter.open(tmp_path, UNIT, "r-20261004T0200Z-0002", redactor=REDACTOR)
+        Clarifier(tmp_path, other).reenter((), refresh_index=False)  # the next run says it again
+        assert len(warned()) == 2
