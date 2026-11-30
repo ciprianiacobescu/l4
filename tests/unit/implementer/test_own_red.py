@@ -337,3 +337,31 @@ def test_a_symlinked_test_file_is_no_own_test(tmp_path, git_environ):
     repo.git("add", "-A")
     repo.git("-c", "user.name=t", "-c", "user.email=t@x.invalid", "commit", "-q", "-m", "link")
     assert own_tests(wb, TASK, events=events) == ()
+
+
+def test_another_tasks_step_with_the_same_base_does_not_join_the_window(tmp_path, git_environ):
+    """Two tasks whose red steps share a base (a person's commit between them, say): the window of A holds A's
+    `task.red_ok` only, and A's red commit is never found through B's `task.red_committed`."""
+    repo, base = new_repo(tmp_path, git_environ, {"README.md": "x\n"})
+    repo.write({"tests/test_a.py": "def test_a1():\n    assert 0\n"})
+    red_a = repo.commit("red A", task="A", tdd="red")
+    repo.git("checkout", "-q", "-b", "other", base)
+    repo.write({"tests/test_b.py": "def test_b1():\n    assert 0\n"})
+    red_b = repo.commit("red B", task="B", tdd="red")
+    repo.git("checkout", "-q", "-")
+    repo.git("merge", "--no-edit", "-q", "other")  # both red commits are ancestors of HEAD
+    both = [
+        ev(1, "task.red_ok", task="B", base=base, tests=["tests.test_b::test_b1"]),
+        ev(2, "task.red_ok", task="A", base=base, tests=[A1]),
+        ev(3, "task.red_committed", task="B", base=base, sha=red_b),
+        ev(4, "task.red_committed", task="A", base=base, sha=red_a),
+    ]
+    assert seqs(window(both, "A", None, git=git_of(repo))) == [2]
+    assert seqs(window(both, "B", None, git=git_of(repo))) == [1]
+    only_b = [both[0], both[1], both[2]]  # A's own `task.red_committed` is missing: found by A's trailers, not B's sha
+    assert seqs(window(only_b, "A", None, git=git_of(repo))) == [2]
+    wrong = [both[0], both[1], ev(3, "task.red_committed", task="B", base=base, sha=red_b)]
+    repo.git("checkout", "-q", "-b", "lonely", base)
+    assert (
+        seqs(window(wrong, "A", None, git=git_of(repo))) == []
+    )  # no red commit of A on this branch: B's does not count

@@ -129,38 +129,178 @@ def test_every_red_id_of_the_window_is_required_and_the_earlier_ones_name_their_
     assert found.dropped == ()
 
 
-def test_an_earlier_id_that_a_person_removed_is_dropped(steps):  # SCN-IMP-666, decision 1 of the review
-    steps.repo.write({"tests/test_widget.py": "def test_a4():\n    assert 0\n"})
-    steps.repo.commit_as_human("a person removes test_a1 and test_a2")  # the last change of the file is a person's
-    found = required(steps.repo, steps.events, {A4}, {A1, A4})
-    assert found.ids == {A1, A4} and found.dropped == (A2,)
+FILE = "tests/test_widget.py"
 
 
-def test_an_earlier_id_that_the_report_lacks_stays_required_when_only_the_harness_touched_its_file(steps):
-    found = required(steps.repo, steps.events, {A4}, {A1, A4})  # red 2, a harness commit, was the last to change it
-    assert found.ids == {A1, A2, A4} and found.dropped == ()
-    assert found.earlier[A2] == steps.red1
+def three(keep=(1, 2, 3), tail: str = "") -> str:
+    return "".join(f"def test_a{i}():\n    assert 0\n\n\n" for i in keep) + tail
 
 
-def test_a_file_that_nobody_touched_since_the_red_commit_keeps_the_id_required(tmp_path, git_environ):
-    repo, base = new_repo(tmp_path, git_environ, {"README.md": "x\n"})
-    red1 = red_commit(repo, "A", text="def test_a1():\n    assert 0\n")
+def widget_unit(tmp_path, git_environ, *, root: str = "", base_files: dict[str, str] | None = None):
+    """Task A's red step (a harness commit) wrote test_a1..3 in `<root>tests/test_widget.py`; returns the repository,
+    the file's path and the events."""
+    repo, base = new_repo(tmp_path, git_environ, base_files or {"README.md": "x\n"})
+    path = root + FILE
+    repo.write({path: three() if path not in (base_files or {}) else (base_files or {})[path] + three()})
+    red1 = repo.commit("red A", task="A", tdd="red")
     events = [
-        ev(1, "task.red_ok", task="A", base=base, tests=[A1]),
+        ev(1, "task.red_ok", task="A", base=base, tests=[A1, A2, A3]),
         ev(2, "task.red_committed", task="A", base=base, sha=red1),
     ]
-    found = required(repo, events, {A4}, {A4})  # not collected, not run: nobody removed it
-    assert found.ids == {A1, A4} and found.dropped == ()
+    return repo, path, events
+
+
+def test_an_earlier_id_that_a_person_removed_is_dropped(tmp_path, git_environ):  # SCN-IMP-666
+    repo, path, events = widget_unit(tmp_path, git_environ)
+    repo.write({path: three((1, 3))})
+    repo.commit_as_human("a person removes test_a2")
+    found = required(repo, events, {A4}, {A1, A3, A4})
+    assert found.ids == {A1, A3, A4} and found.dropped == (A2,)
+
+
+def test_a_test_that_a_harness_step_removed_stays_required_after_a_person_edits_the_file(tmp_path, git_environ):
+    repo, path, events = widget_unit(tmp_path, git_environ)  # review case 1
+    repo.write({path: three((1, 3))})
+    repo.commit("red A again", task="A", tdd="red")  # the harness removes test_a2
+    repo.write({path: three((1, 3), tail="# a person's note\n")})
+    repo.commit_as_human("a person edits the file for another reason")
+    found = required(repo, events, {A4}, {A1, A3, A4})
+    assert A2 in found.ids and found.dropped == ()
+
+
+def test_a_removal_by_a_person_stays_theirs_when_the_harness_touches_the_file_later(tmp_path, git_environ):
+    repo, path, events = widget_unit(tmp_path, git_environ)  # review case 2
+    repo.write({path: three((1, 3))})
+    repo.commit_as_human("a person removes test_a2")
+    repo.write({path: three((1, 3), tail="# the harness merges the base\n")})
+    repo.commit("harness touches the file", task="A", tdd="red")
+    found = required(repo, events, {A4}, {A1, A3, A4})
+    assert found.dropped == (A2,) and A2 not in found.ids
+
+
+def test_a_persons_merge_of_the_base_after_a_harness_removal_does_not_make_it_theirs(tmp_path, git_environ):
+    base_file = {FILE: "# top\n\n\ndef test_base():\n    assert 1\n\n\n", "README.md": "x\n"}  # review case 3
+    repo, path, events = widget_unit(tmp_path, git_environ, base_files=base_file)
+    main = repo.git("rev-parse", "--abbrev-ref", "HEAD").strip()
+    base = events[0].data["base"]
+    repo.git("checkout", "-q", "-b", "side", base)
+    repo.write({path: "# top, edited on the base\n\n\ndef test_base():\n    assert 1\n\n\n"})
+    repo.commit_as_human("the base moves its first line")
+    repo.git("checkout", "-q", main)
+    text = (repo.path / path).read_text().replace("def test_a2():\n    assert 0\n\n\n", "")
+    repo.write({path: text})
+    repo.commit("the harness removes test_a2", task="A", tdd="red")
+    repo.git("merge", "--no-edit", "-q", "side")  # a person's merge, made after the harness removal
+    found = required(repo, events, {A4}, {A1, A3, A4})
+    assert A2 in found.ids and found.dropped == ()
+
+
+def test_a_test_that_still_exists_is_never_dropped_even_when_the_report_lacks_it(tmp_path, git_environ):
+    repo, path, events = widget_unit(tmp_path, git_environ)  # review case 4
+    skipped = three().replace("def test_a2", "@pytest.mark.skip\ndef test_a2")
+    repo.write({path: "import pytest\n\n\n" + skipped})
+    repo.commit_as_human("a person skips test_a2")
+    found = required(repo, events, {A4}, {A1, A3, A4})
+    assert A2 in found.ids and found.dropped == ()
+
+
+def test_a_file_that_nobody_touched_since_the_red_commit_keeps_the_ids_required(tmp_path, git_environ):
+    repo, path, events = widget_unit(tmp_path, git_environ)
+    found = required(repo, events, {A4}, {A4})  # not collected, not run: nobody removed them
+    assert found.ids == {A1, A2, A3, A4} and found.dropped == ()
+
+
+def sub(tmp_path, name: str):
+    folder = tmp_path / name
+    folder.mkdir()
+    return folder
+
+
+def churn(repo, path: str, times: int) -> None:
+    for n in range(times):
+        repo.write({path: three(tail=f"# note {n}\n")})
+        repo.commit_as_human(f"note {n}")
+
+
+def test_the_walk_is_capped_and_fails_closed(tmp_path, git_environ):
+    repo, path, events = widget_unit(tmp_path, git_environ)
+    churn(repo, path, 50)  # fifty commits that keep the test
+    repo.write({path: three((1, 3))})
+    repo.commit_as_human("a person removes test_a2, the 52nd commit that touches the file")
+    found = required(repo, events, {A4}, {A1, A3, A4})
+    assert A2 in found.ids and found.dropped == ()
+
+
+def test_a_removal_within_the_cap_is_found(tmp_path, git_environ):
+    repo, path, events = widget_unit(tmp_path, git_environ)
+    churn(repo, path, 49)
+    repo.write({path: three((1, 3))})
+    repo.commit_as_human("a person removes test_a2, the 50th commit that touches the file")
+    found = required(repo, events, {A4}, {A1, A3, A4})
+    assert found.dropped == (A2,)
+
+
+def test_a_file_that_a_person_renamed_is_gone_at_that_commit_and_the_ids_are_dropped(tmp_path, git_environ):
+    repo, path, events = widget_unit(tmp_path, git_environ)
+    repo.git("mv", path, "tests/test_renamed.py")
+    repo.commit_as_human("a person renames the file")
+    found = required(repo, events, {A4}, {A4})
+    assert found.dropped == (A1, A2, A3)
+
+
+def test_a_file_that_does_not_parse_at_the_removing_commit_fails_closed(tmp_path, git_environ):
+    repo, path, events = widget_unit(tmp_path, git_environ)
+    repo.write({path: "def test_a1(:\n"})
+    repo.commit_as_human("a person breaks the file")
+    found = required(repo, events, {A4}, {A4})
+    assert A2 in found.ids and found.dropped == ()
+
+
+def test_a_python_id_below_a_test_root_is_not_resolved_and_stays_required(tmp_path, git_environ):
+    """`test_locate.file_of_id`, the resolver of the harness, finds a dotted Python module only from the root of the
+    repository (its step 4 compares the end of a path that has no `.py`): an id `tests.test_widget::...` of a file
+    `services/api/tests/test_widget.py` has no file, so the id stays required even after a person removed the test."""
+    repo, path, events = widget_unit(tmp_path, git_environ, root="services/api/")
+    repo.write({path: three((1, 3))})
+    repo.commit_as_human("a person removes test_a2")
+    found = required(repo, events, {A4}, {A1, A3, A4})
+    assert A2 in found.ids and found.dropped == ()
+
+
+def test_an_id_of_another_language_is_found_below_a_test_root(tmp_path, git_environ):
+    """The id of another language names its file by a path of the repository, below any root (`file_of_id`, step 1)."""
+    deep = "services/web/tests/widget.test.ts"
+    repo, base = new_repo(tmp_path, git_environ, {"README.md": "x\n"})
+    repo.write({deep: TS_TEXT})
+    red1 = repo.commit("red A", task="A", tdd="red")
+    wrong = f"{deep}::wrong"
+    events = [
+        ev(1, "task.red_ok", task="A", base=base, tests=[wrong]),
+        ev(2, "task.red_committed", task="A", base=base, sha=red1),
+    ]
+    repo.delete(deep)
+    repo.commit_as_human("a person deletes it")
+    assert required(repo, events, {A4}, {A4}).dropped == (wrong,)
+
+
+def test_an_id_whose_file_cannot_be_found_stays_required(tmp_path, git_environ):
+    repo, path, events = widget_unit(tmp_path, git_environ)
+    repo.delete(path)
+    repo.commit_as_human("a person deletes the file")
+    events[0].data["tests"].append("nowhere.module::test_x")
+    found = required(repo, events, {A4}, {A4})
+    assert "nowhere.module::test_x" in found.ids and found.dropped == (A1, A2, A3)
 
 
 TS = "tests/widget.test.ts"
 TS_ID = f"{TS}::wrong"
+TS_TEXT = "it('wrong', () => expect(1).toBe(2))\nit('other', () => expect(1).toBe(1))\n"
 
 
 def ts_unit(tmp_path, git_environ):
     """A TypeScript earlier red test of task A, written by a harness red commit; returns the repo and the events."""
     repo, base = new_repo(tmp_path, git_environ, {"README.md": "x\n"})
-    repo.write({TS: "it('wrong', () => expect(1).toBe(2))\n"})
+    repo.write({TS: TS_TEXT})
     red1 = repo.commit("red A", task="A", tdd="red")
     events = [
         ev(1, "task.red_ok", task="A", base=base, tests=[TS_ID]),
@@ -183,6 +323,18 @@ def test_a_non_python_earlier_test_that_a_person_deleted_is_dropped(tmp_path, gi
     repo.commit_as_human("a person deletes it")
     found = required(repo, events, {A4}, {A4})
     assert TS_ID not in found.ids and found.dropped == (TS_ID,)
+
+
+def test_a_non_python_test_whose_title_a_person_removed_from_its_file_is_dropped(tmp_path, git_environ):
+    repo, events = ts_unit(tmp_path, git_environ)
+    repo.write({TS: "it('other', () => expect(1).toBe(1))\n"})
+    repo.commit_as_human("a person removes the test")
+    assert required(repo, events, {A4}, {A4}).dropped == (TS_ID,)
+    kept, kept_events = ts_unit(sub(tmp_path, "k"), git_environ)
+    kept.write({TS: TS_TEXT + "// a person's note\n"})
+    kept.commit_as_human("a person edits the file")
+    again = required(kept, kept_events, {A4}, {A4})
+    assert TS_ID in again.ids and again.dropped == ()
 
 
 def test_the_latest_steps_ids_are_never_dropped(steps):

@@ -8,6 +8,7 @@ in ledger order, less what a `tests.superseded` record removes: the one fold tha
 they cannot disagree. `own_tests` is Python-only (decision 5 of answer-red-edit): only the Python guard and AST
 exist."""
 
+import re
 from collections.abc import Collection, Sequence
 from pathlib import PurePosixPath
 from typing import Any
@@ -16,9 +17,10 @@ from l4.gates.junit import fold_subtest_id
 from l4.implementer.earlier_red import is_ancestor, red_committed_sha
 from l4.implementer.named_tests import test_id
 from l4.implementer.tamper import facts_of
+from l4.implementer.test_locate import file_of_id
 from l4.security.protected import glob_match
 from l4.state.ledger import LedgerEvent, read_ledger
-from l4.vcs.authorship import commit_records, is_harness
+from l4.vcs.authorship import SHA, commit_records, is_harness
 from l4.vcs.git import Git
 from l4.vcs.unit_base import unit_base_commit
 
@@ -139,30 +141,87 @@ def qualified(report_id: str) -> str | None:
     return f"{head}::{tail}" if sep and head and tail and "/" not in head else None
 
 
-def _file_of_id(git: Git, sha: str, test: str) -> str | None:
-    """The file that held the test `test` at the red commit `sha`: the path before `::` of the id of another language,
-    or, for a Python id `module[.Class]::function`, the longest module prefix that is a file of that commit."""
-    where = test.partition("::")[0]
-    if "/" in where:
-        return where
-    q = qualified(test)
-    if q is None:
-        return None
-    rows = set(git.run("ls-tree", "-r", "--name-only", sha, check=False).stdout.splitlines())
-    return next(iter(_candidate_files({q}, rows)), None)
+MAX_WALK = 50  # the commits of a file that `removed_by_person` looks through; more and the id stays required
 
 
-def removed_by_person(git: Git, sha: str, test: str) -> bool:
-    """True when the test `test`, recorded by the red commit `sha`, may be said to have been removed by a person
-    (L4-IMP-124): the newest commit since `sha` that touched the test's file is not the harness's (`is_harness`, the
-    author rule that `integrity._last_by_people` reads). A harness commit that moved the test or deleted its file, a
-    file that no commit touched (the test is not collected, or skipped) and a file that cannot be found all leave it
-    a test to pass."""
-    file = _file_of_id(git, sha, test)
-    if file is None:
+class Reads:
+    """What `removed_by_person` reads of one repository in one call: the files of a commit and the test names of a file
+    at a revision, each once."""
+
+    def __init__(self, git: Git) -> None:
+        self.git = git
+        self._paths: dict[str, list[str]] = {}
+        self._names: dict[tuple[str, str], frozenset[str] | str | None] = {}
+
+    def paths(self, rev: str) -> list[str]:
+        if rev not in self._paths:
+            self._paths[rev] = self.git.run("ls-tree", "-r", "--name-only", rev, check=False).stdout.splitlines()
+        return self._paths[rev]
+
+    def text(self, rev: str, file: str) -> str | None:
+        """The text of `file` at `rev`; "" when the file is not there; None when it cannot be read (not a regular
+        file, over `MAX_TEST_FILE_BYTES`)."""
+        if self.git.run("cat-file", "-e", f"{rev}:{file}", check=False).returncode != 0:
+            return ""
+        raw = self.git.run_bytes("cat-file", "blob", f"{rev}:{file}", check=False)
+        if len(raw) > MAX_TEST_FILE_BYTES:
+            return None
+        return raw.decode("utf-8", errors="replace")
+
+    def holds(self, rev: str, file: str, test: str) -> bool | None:
+        """Does `file` at `rev` still hold the test `test`? Python: a test definition with that qualified name
+        (`facts_of`); another language: the title that the id carries occurs in the file. A file that is gone does
+        not. None when that cannot be told (an unreadable or unparsable file): the caller fails closed."""
+        key = (rev, file)
+        if key not in self._names:
+            text = self.text(rev, file)
+            if text is None:
+                self._names[key] = None
+            elif text == "":
+                self._names[key] = frozenset()
+            elif file.endswith(".py"):
+                facts = facts_of(text)
+                self._names[key] = None if facts is None else frozenset(
+                    test_id(file, name) for name, f in facts.items() if f.test
+                )  # fmt: skip
+            else:
+                self._names[key] = text
+        held = self._names[key]
+        if held is None:
+            return None
+        if isinstance(held, frozenset):
+            return qualified(test) in held
+        return _title(test) in held
+
+
+def _title(test: str) -> str:
+    """The title of a test of another language: the last segment of the name after `::` (`suite > case`)."""
+    name = test.partition("::")[2]
+    return re.split(r"\s+(?:>|\u203a)\s+", name)[-1].strip()
+
+
+def removed_by_person(git: Git, sha: str, test: str, *, reads: Reads | None = None) -> bool:
+    """True when a person removed the test `test`, recorded by the red commit `sha` (L4-IMP-124): it no longer exists
+    in its file at HEAD, and the first commit after `sha` at which it no longer exists is not the harness's
+    (`is_harness`, the author rule that `integrity._last_by_people` reads). The file is found with `file_of_id` among
+    the files of `sha`; the walk is `git log --reverse --topo-order --full-history <sha>..HEAD -- <file>` (merges
+    included), at most `MAX_WALK` commits, and a file that is gone at a commit is a removal by that commit. A test that
+    still exists at HEAD (skipped, say), a removal by a harness step, a removal beyond the cap, a file that cannot be
+    found, read or parsed, and a file that no commit touched all leave the id a test to pass (fail closed)."""
+    reads = reads or Reads(git)
+    file = file_of_id(test, reads.paths(sha))
+    if file is None or reads.holds("HEAD", file, test) is not False:
         return False
-    newest = commit_records(git, "--max-count=1", f"{sha}..HEAD", "--", f":(literal){file}")
-    return bool(newest) and not is_harness(newest[0])
+    records = commit_records(
+        git, "--reverse", "--topo-order", "--full-history", f"{sha}..HEAD", "--", f":(literal){file}"
+    )
+    for record in records[:MAX_WALK]:
+        held = reads.holds(record[SHA], file, test)
+        if held is None:
+            return False
+        if not held:
+            return not is_harness(record)
+    return False
 
 
 def own_tests(wb: Any, task: Any, events: Sequence[LedgerEvent] | None = None) -> tuple[Pair, ...]:

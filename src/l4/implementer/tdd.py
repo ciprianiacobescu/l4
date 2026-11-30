@@ -2469,6 +2469,7 @@ def required_red(
     earlier: dict[str, str] = {}
     dropped: list[str] = []
     commits: dict[int, str] = {}
+    reads = own_red.Reads(wb.git)  # the trees and files that the drops read, once per call
     for test, event in own_red.red_sources(events, within=steps).items():
         if test in new:
             continue
@@ -2477,7 +2478,7 @@ def required_red(
         if (
             test not in report.tests
             and commits[id(event)]
-            and own_red.removed_by_person(wb.git, commits[id(event)], test)
+            and own_red.removed_by_person(wb.git, commits[id(event)], test, reads=reads)
         ):
             dropped.append(test)
             continue
