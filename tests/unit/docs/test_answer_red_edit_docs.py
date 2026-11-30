@@ -162,16 +162,26 @@ def test_the_runbook_tells_the_operator_what_a_run_does_with_an_answer() -> None
 def test_only_a_persons_commit_drops_an_earlier_red_id() -> None:  # decision 1
     for name, text in texts().items():
         body = requirement(text, "L4-IMP-124")
-        assert "only when a person's commit" in body and "newest commit" in body, name
-        assert "stays required" in body and "a harness step" in body, name
+        assert "only when a person's commit" in body and "no longer exists in its file at HEAD" in body, name
+        assert "first commit after the red commit at which" in body and "newest commit" not in body, name
+        assert "50 commits" in body and "fails closed" in body and "test_locate.file_of_id" in body, name
+        assert "stays required" in body and "a harness step" in body and "still exists" in body, name
         title = scenario(text, "SCN-IMP-666").splitlines()[0]
         assert "person removed" in title and "moved" in title and "stays required" in title, name
         moved = scenario(text, "SCN-IMP-666")
         assert 'no `tests.superseded{reason: "removed"}`' in moved, name
     design = (CHANGE / "design.md").read_text(encoding="utf-8").split("### D6.", 1)[1].split("### D7.", 1)[0]
-    assert "`own_red.removed_by_person`" in design and "is_harness" in design
+    assert "`own_red.removed_by_person`" in design and "is_harness" in design and "test_locate.file_of_id" in design
+    assert "the newest commit since that red commit" not in design
+    risks = (
+        (CHANGE / "design.md")
+        .read_text(encoding="utf-8")
+        .split("## Risks / Trade-offs", 1)[1]
+        .split("## Decisions", 1)[0]
+    )
+    assert "a test that a harness step removed stays required" in risks and "restore it in their own commit" in risks
     assert 'It is not "only a person\'s commit removes a test"' not in design
-    assert "only a person's commit" in unreleased()
+    assert "only a person's commit" in unreleased() and "first commit" in unreleased()
     runbook = read("docs", "runbook.md")
     assert "A red test that a person removed is dropped" in runbook and "a step's own move keeps it required" in runbook
 

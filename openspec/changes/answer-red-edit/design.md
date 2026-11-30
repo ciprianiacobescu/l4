@@ -162,20 +162,19 @@ which the fold subtracts. The ancestry check reads, per event, the `sha` of the
 earlier step to its red commit) and `dropped` (the earlier ids that the red commit's report lacks). `run_red` fills them after the commit, `resume_red` before it builds the base, by
 `tdd.required_red` (the window and `own_red.red_sources`, the fold of `own_red.red_ids` that keeps each id's `task.red_ok`, and `own_red.red_sha` for its red commit) and the red commit's own report: the report of run (a) of the red step, or, for a resumed red, the report
 of the checkpoint's run (`gate.report`), one tree for both paths. A report id that report does not hold is dropped, with
-the reason `no longer exists`, only when a person's commit removed or changed its file since the red commit that recorded
-it (`own_red.removed_by_person`: the newest commit since that red commit that touched the file is not the harness's by
-`is_harness`, the author rule that the verifier's `_last_by_people` reads; the file is the path of the id, or, for a
-Python id, the longest module prefix that is a file of the red commit). `run_green` records each dropped id once, one
-record per id, as `tests.superseded{reason: "removed"}`:
-the ids of every `task.red_ok` are `must_contain` of step 3's test gate (`ladder.py:805-820`, `judge_test_gate`,
-`gates/runner.py:59`), so a dropped id that the verifier still expected would fail verification with `expected tests
-missing` [V]. This reads the test files at the red commit without parsing a language, so it holds for
-every language. The orchestrator's review ruled out the first design, which dropped every id that the report lacks: the
-latest red step could then release its own earlier test by moving it (L4-IMP-047, a same-definition rename is not listed
-by the guard) into a file that is never collected, or by removing it in a language whose guard does not read it, and the
-removal would be recorded as `removed`. An id that is absent from the report and whose file no person's commit last
-changed (a harness step moved or deleted it, no commit touched the file since, or the file cannot be found) stays
-required, and green fails naming it. For a
+the reason `no longer exists`, only when a person's commit removed its test (`own_red.removed_by_person`): the test no
+longer exists in its file at HEAD, and the first commit after the red commit at which it no longer exists is not the
+harness's (`is_harness`, the author rule that the verifier's `_last_by_people` reads). The file comes from
+`test_locate.file_of_id` over the files of the red commit (an id that it does not resolve, among them a dotted Python
+module below the root of the repository, stays required); a Python test exists when `tamper.facts_of` finds a definition
+of its qualified name, a test of another language when the title that the id carries occurs in the file, and a file that
+is gone has no test, so a rename by a person is a removal by that commit. The walk is `git log --reverse --topo-order
+--full-history <red commit>..HEAD -- <file>` (merges included), capped at 50 commits; beyond the cap, or when a blob
+cannot be read or parsed, the id stays required. The trees and the per-revision test names are read once per call
+(`own_red.Reads`). The first review attributed a removal to the newest commit that touched the file and was wrong in four
+ways (a person's later edit took over a harness removal, a harness merge took over a person's removal, a person's merge of
+the base after a harness removal, a skip that hides a test that still exists), so the question is who made the test
+cease to exist. It reads the files of the red commit, so it holds for every language. `run_green` records each dropped id once, one record per id, as `tests.superseded{reason: "removed"}` (the ids of every `task.red_ok` are `must_contain` of step 3's test gate (`ladder.py:805-820`, `judge_test_gate`), so a dropped id that the verifier still expected would fail verification with `expected tests missing`). A harness step cannot release its own earlier test, by moving it into a file that is never collected or by removing it in a language whose guard does not read it: such an id stays required and green fails naming it. For a
 targeted red (`red_check: targeted`) the step's report holds the old tests by their base status, so a test that the step
 removed is seen on the next whole run [U]. `run_green` calls `green_failures(base, sorted(red.required), gate, red.superseded,
 earlier=red.earlier)`; `_green_judged` appends the earlier step's ids and the blocked-question hint to its reason. The
@@ -206,6 +205,13 @@ leads to has a working unfreeze for an earlier step's file.
   (L4-IMP-095 moved it): the SPEC text is fixed to the real history and states 15.
 
 ## Risks / Trade-offs
+
+- **A removal by the harness is never released.** In short, a test that a harness step removed stays required (as does one it moved or deleted), and
+  green fails naming it, whoever touches its file later: the id is dropped only when the first commit that lacks the test is
+  a person's. The person's way out is to restore it in their own commit (then green must pass it) or to remove it again
+  in a later commit of their own, which the rule then credits to them. The same holds for an id whose file the resolver
+  cannot find (a dotted Python module below the root of the repository) or whose removal lies beyond the 50 commits of the
+  walk: they fail closed.
 
 - **R3 can fail a task that passes today.** A task whose earlier step left a failing red test of its own was done and
   failed later in verification; it now fails green, and when no code change can fix the test the agent must report
