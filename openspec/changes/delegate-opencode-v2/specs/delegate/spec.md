@@ -48,8 +48,9 @@ pattern, not the path [V, 2.2.6]. It SHALL NOT follow a link, enter `.git`, remo
 (`HeadTree`, which the claim checks resolve against) or the main checkout. That checkout is a tree of its own, separate
 from the instruction-masked one that an opencode delegate of `cli_major` 1 or a Copilot delegate reads in the same pass,
 which keeps its environment files: v1 behaviour SHALL NOT change. If removing a file raises, the call SHALL NOT start:
-the worktree is removed, no tree is kept for a later call, and the failure goes up as any worktree failure of the pass
-does (the delegate hook fails and the unit keeps its exit code). Every tree a pass made SHALL be removed at its end.
+the worktree is removed, no tree is kept for a later call, and the question is deferred as after a failed call
+(`error`), so a lasting failure escalates at `delegate.max_attempts_per_question` and the unit keeps its exit code. Every
+tree a pass made SHALL be removed at its end.
 
 #### Scenario: SCN-DLG-154 (+) A v2 delegate's checkout has no environment file, so a grep finds no canary
 - **GIVEN** a committed tree with `.env`, `config/.env.local`, `Prod.ENV`, `a/b.env.bak` and `.ENV.Local` holding a
@@ -65,7 +66,7 @@ does (the delegate hook fails and the unit keeps its exit code). Every tree a pa
 #### Scenario: SCN-DLG-156 (−) A mask that fails stops the call before it starts
 - **GIVEN** a `cli_major: 2` delegate whose removal raises
 - **WHEN** the pass makes the call
-- **THEN** no request is made, the worktree is removed, no tree is cached, and the hook fails as a git failure does
+- **THEN** no request is made, the worktree is removed, no tree is cached, and the question is deferred and stays open
 
 #### Scenario: SCN-DLG-157 (+) A v1 delegate keeps its environment files while a v2 delegate in the same pass does not
 - **GIVEN** a committed `.env` and `docs/AGENTS.md`, and a chain `[delegate-v1, delegate-v2]` whose first call hits a limit

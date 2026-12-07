@@ -11,6 +11,7 @@ from l4.agents.base import ProbeCtx
 from l4.agents.opencode import probe_opencode
 from l4.agents.opencode_v2 import probe_opencode_v2
 from l4.config.schema import Profile
+from l4.delegate import run as pass_module
 from l4.doctor.context import CmdResult
 
 from ..agents.cli_streams import oc_finish, oc_text, oc_tool
@@ -151,6 +152,21 @@ def test_a_claim_that_cites_a_removed_environment_file_still_resolves_against_th
     install_v2(ScriptedOpenCodeV2([[oc_tool("read"), oc_text(text_of(checked=[claim])), oc_finish()]]))
     run = delegate_run([blocked("technical")], profiles={"dlg": OPENCODE_V2_PROFILE})
     assert status_of(run) == "answered"  # the checkout lost the file, the git tree the claims resolve against did not
+
+
+def test_scn_dlg_156_a_mask_that_fails_defers_the_question_and_starts_no_call(
+    delegate_run, install_v2, committed_env, monkeypatch
+):
+    def broken(root):
+        raise PermissionError("cannot remove")
+
+    monkeypatch.setattr(pass_module, "mask_env_files", broken)
+    adapter = install_v2(ScriptedOpenCodeV2([answer_lines()]))
+    run = delegate_run([blocked("technical")], profiles={"dlg": OPENCODE_V2_PROFILE})
+    assert run.code == 11 and adapter.requests == []  # the unit keeps its exit code, no agent started
+    assert run.events("question.answered") == [] and status_of(run) == "open"
+    (result,) = results(run)
+    assert result["status"] == "deferred"  # counted as an attempt, so a lasting failure escalates (L4-DLG-013)
 
 
 def test_scn_dlg_157_a_v1_call_that_hits_a_limit_then_a_v2_call_get_two_trees(

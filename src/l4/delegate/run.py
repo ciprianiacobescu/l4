@@ -770,7 +770,11 @@ class _Pass:
         wb = self._bench(selected)
         masked, env_masked = tree_masks(selected.profile)
         if env_masked:
-            tree = self._detached(masked=True, env_masked=True)
+            try:
+                tree = self._detached(masked=True, env_masked=True)
+            except OSError as exc:  # a file that cannot be removed: no call starts, and the attempt counts (L4-DLG-030)
+                log.warning("%s: the delegate's checkout could not be masked: %s", key, type(exc).__name__)
+                return _Reply("error", detail=type(exc).__name__)
         elif masked:
             tree = self._detached(masked=True)
         else:
@@ -833,7 +837,7 @@ class _Pass:
         `env_masked` (a `cli_major: 2` opencode delegate): those and every `*.env` and `*.env.*` file too (L4-DLG-030).
         The git tree, which the claims resolve against, is untouched, and the worktrees of the other adapters are never
         masked. Each kind is a tree of its own, so a v1 delegate and a v2 one in one pass do not share a checkout; a
-        mask that raises removes its worktree and caches nothing, and the exception goes up: no call starts."""
+        mask that raises removes its worktree and caches nothing, and `_call` gets the exception: no call starts."""
         attr = "env_masked_tree" if env_masked else "masked_tree" if masked else "tree"
         if getattr(self, attr) is None:
             name = {"env_masked_tree": "delegate-tree-masked-env", "masked_tree": "delegate-tree-masked"}.get(

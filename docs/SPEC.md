@@ -6103,8 +6103,8 @@ follow a link, enter `.git`, remove a directory, or touch the git tree (`HeadTre
 against) or the main checkout. That checkout is a tree of its own, separate from the instruction-masked one that an
 opencode delegate of `cli_major` 1 or a Copilot delegate reads in the same pass, which keeps its environment files: v1
 behaviour SHALL NOT change. If removing a file raises, the call SHALL NOT start: the worktree is removed, no tree is
-kept for a later call, and the failure goes up as any worktree failure of the pass does (the delegate hook fails and the
-unit keeps its exit code). Every tree a pass made SHALL be removed at its end.
+kept for a later call, and the question is deferred as after a failed call (`error`), so a lasting failure escalates at
+`delegate.max_attempts_per_question` and the unit keeps its exit code. Every tree a pass made SHALL be removed at its end.
 
 ---
 
@@ -24810,8 +24810,8 @@ the files that the live probe of 2.2.6 ran (`tests/fixtures/recorded/opencode/2.
 #### SCN-DLG-156 (−) A mask that fails stops the call before it starts · L4-DLG-030
 - **Given** a `cli_major: 2` delegate whose environment-file removal raises
 - **When** the pass makes the call
-- **Then** no adapter request is made, the worktree is removed, no tree is cached for the next call, and the delegate
-  hook fails as a git failure of the pass does (the unit keeps its exit code, no question is answered)
+- **Then** no adapter request is made, the worktree is removed, no tree is cached for the next call, the question is
+  deferred (one counted attempt) and stays open, and the unit keeps its exit code
 
 #### SCN-DLG-157 (+) A v1 delegate keeps its environment files while a v2 delegate in the same pass does not · L4-DLG-030, L4-DLG-016
 - **Given** a repository with a committed `.env` and `docs/AGENTS.md`, and a chain `[delegate-v1, delegate-v2]` (two

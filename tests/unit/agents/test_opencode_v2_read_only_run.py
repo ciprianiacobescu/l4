@@ -10,6 +10,7 @@ import pytest
 
 from l4.agents.base import PermissionPolicy
 from l4.agents.opencode_v2 import OpenCodeV2Adapter, _scan_v2, config_content_v2
+from l4.sandbox.base import WrappedCommand
 from l4.sandbox.env import build_agent_env
 
 from ..agents.cli_streams import oc_finish, oc_text, oc_tool
@@ -101,6 +102,16 @@ def test_scn_ocv_56_the_process_gets_the_read_only_configuration_the_masked_cwd_
     assert run["config_listing"] == [] and run["state_listing"] == []  # empty config and state homes of the call
     assert run["env"]["XDG_STATE_HOME"] != export["env"]["XDG_STATE_HOME"]
     assert ("XDG_DATA_HOME" in run["env"]) == model.startswith("opencode/")  # L4-OCV-017: private data home, no login
+
+
+def test_scn_ocv_56_the_run_and_the_export_both_go_through_the_sandbox_wrap(tmp_path):
+    proc = V2Proc("\n".join(stream(oc_tool("read"), oc_text(REPLY), oc_finish())) + "\n", json.dumps(SUCCEEDED))
+    OpenCodeV2Adapter(proc).run(
+        ro_request(tmp_path, wrap=lambda argv, env, **kw: WrappedCommand(["bwrap", "--", *argv], dict(env)))
+    )
+    assert [(call["kind"], call["argv"][:2]) for call in proc.calls] == [
+        ("run", ["bwrap", "--"]), ("export", ["bwrap", "--"])
+    ]  # fmt: skip
 
 
 def test_scn_ocv_56_no_result_file_is_created_or_read(tmp_path):

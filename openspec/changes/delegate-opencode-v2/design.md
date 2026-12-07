@@ -63,8 +63,9 @@ switches cover them, is not inherited). Links are never followed, `.git` is not 
 main checkout are untouched, so a claim that cites such a file still resolves. This tree is its own: a v1 opencode or a
 Copilot delegate in the same pass keeps reading the instruction-masked tree, which keeps its environment files, so v1
 behaviour does not change. A pass can hold two trees, and both are removed at the end. If the mask raises, the worktree
-is removed, nothing is cached and the exception goes up as any worktree failure does today (the delegate hook fails, the
-unit keeps its exit code; `test_f12_a_git_failure_of_the_pass_keeps_the_parked_exit_code`): no process starts.
+is removed, nothing is cached and no process starts: the call ends as a failed one (`error`), so the question is deferred,
+the attempt counts and a lasting failure escalates. (An `OSError` that went up would end the run with an internal error,
+on every run: the hook catches a git failure only.)
 
 ### D5. The reply check (L4-OCV-021)
 
