@@ -1,5 +1,5 @@
 """SCN-OCV-03, SCN-OCV-25, SCN-OCV-27 (L4-OCV-001, L4-OCV-014): `options.cli_major` and `options.steps` are checked
-at load, a v2 profile is refused in `roles.delegate`, and no message repeats a configured value."""
+at load, a v2 profile is accepted in `roles.delegate`, and no message repeats a configured value."""
 
 import pytest
 from pydantic import ValidationError
