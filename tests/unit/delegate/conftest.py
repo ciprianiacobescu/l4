@@ -101,4 +101,4 @@ def delegate_run(run_l4, publish_base) -> Callable[..., Any]:  # noqa: F811
     return run
 
 
-from .cli_adapters import install_cli  # noqa: E402,F401  (the fixture of the opencode and kiro-cli tests)
+from .cli_adapters import install_cli, install_v2  # noqa: E402,F401  (the fixtures of the opencode and kiro-cli tests)

@@ -68,7 +68,7 @@ does (the delegate hook fails and the unit keeps its exit code). Every tree a pa
 - **THEN** no request is made, the worktree is removed, no tree is cached, and the hook fails as a git failure does
 
 #### Scenario: SCN-DLG-157 (+) A v1 delegate keeps its environment files while a v2 delegate in the same pass does not
-- **GIVEN** a committed `.env` and `docs/AGENTS.md`, and a chain `[delegate-v1, delegate-v2]` whose first call is deferred
-- **WHEN** the pass calls both
+- **GIVEN** a committed `.env` and `docs/AGENTS.md`, and a chain `[delegate-v1, delegate-v2]` whose first call hits a limit
+- **WHEN** the first call's limit moves the pass on to the second
 - **THEN** the v1 call's checkout has `.env` and no `docs/AGENTS.md`, the v2 call's has neither, and both trees are
   removed at the end

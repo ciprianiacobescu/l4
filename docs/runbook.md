@@ -1029,7 +1029,7 @@ questions is asked alone the next time. `delegate.pass` also records `calls`, th
    Pin a model on every implementer and judge profile: under the default `delegate.independence: model` the harness
    compares models, and a profile with no model vetoes every delegate. A `kiro-cli` implementer or judge with the
    literal `model: auto` has no known model, so it vetoes every delegate too: pin a model, or set `independence:
-   profile`. Five adapters serve the role: `claude-code`, `codex`, `opencode`, `kiro-cli` and `copilot-cli`. A `command` profile or a
+   profile`. Five adapters serve the role: `claude-code`, `codex`, `opencode` (OpenCode 1, or OpenCode 2 with `options.cli_major: 2`), `kiro-cli` and `copilot-cli`. A `command` profile or a
    backend profile does not. Each runs in a read-only mode that L4 builds from an allow-list (read, glob and grep of the
    unit head in a detached worktree; no edit, no command, no network beyond the model). `opencode`, `kiro-cli` and `copilot-cli` reply
    in their last message. A strong chain first, a free model last:
@@ -2919,7 +2919,13 @@ profiles:
   Pythons and tools, because L4 sets `UV_PYTHON_INSTALL_DIR` and `UV_TOOL_DIR` for the step. A tool other than `uv`
   that keeps its data under `XDG_DATA_HOME` sees an empty data home in such a step: a version manager (mise, fnm, pipx)
   bound through `sandbox.tool_paths` is one, and with `sandbox: none` every such tool in the agent's tree is.
-- **A v2 profile does not serve the delegate.** Its read-only mode is not recorded on v2.
+- **A v2 profile serves the delegate** (`roles.delegate`, read-only). Its configuration is the one a live probe of 2.2.6
+  ran: `read`, `glob` and `grep` allowed (the `*.env` and `*.env.*` denials of `read` after the allow), nothing else, `lsp` off and
+  at most 25 steps, the same for a free model. OpenCode's `read` denials do not stop `grep` or `glob`, which match the search
+  pattern, so the delegate's checkout of a v2 profile also has every `*.env` and `*.env.*` file removed (the git tree the claims
+  resolve against keeps them). A run that calls a tool other than `read`, `glob` or `grep` (a `skill` call too) gives no answer and
+  is asked again. Not recorded yet: a v1 delegate's `grep` also reads `.env` files (its checkout is not masked for them), and the
+  owner's free models on v2 read-only.
 
 **Refused at load.** Each message names the option and never repeats your value.
 
@@ -2929,7 +2935,6 @@ profiles:
 | `OpenCode v2 renamed provider azure-cognitive-services to azure: use azure/<model>` (and `google-vertex-anthropic` to `google-vertex`) | Write the new provider id in `model`. |
 | `options.tools: list has no OpenCode v2 permission action (glob and read cover it)` | Remove `list` from `options.tools`. |
 | `options.steps applies to cli_major: 2 only (v1 runs without a step bound)` | Remove `options.steps` or set `cli_major: 2`. |
-| `profiles.<name> is in roles.delegate, but it runs OpenCode v2 (options.cli_major: 2), which does not serve the delegate in this release …` | Remove the profile from `roles.delegate` or use a `cli_major: 1` profile. |
 | `options.cli_major: must be the integer 1 or 2` | Write `1` or `2`, not `true`, `2.0` or text. |
 
 At the probe, a v2 profile whose `opencode2` is OpenCode 1 (or missing) fails the `binary` step with `opencode2 1.18.34

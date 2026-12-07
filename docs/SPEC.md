@@ -24814,9 +24814,9 @@ the files that the live probe of 2.2.6 ran (`tests/fixtures/recorded/opencode/2.
   hook fails as a git failure of the pass does (the unit keeps its exit code, no question is answered)
 
 #### SCN-DLG-157 (+) A v1 delegate keeps its environment files while a v2 delegate in the same pass does not · L4-DLG-030, L4-DLG-016
-- **Given** a repository with a committed `.env` and `docs/AGENTS.md`, and a chain `[delegate-v1, delegate-v2]` whose first
-  call is deferred
-- **When** the pass calls the first, then the second
+- **Given** a repository with a committed `.env` and `docs/AGENTS.md`, and a chain `[delegate-v1, delegate-v2]` (two
+  models) whose first call hits a limit
+- **When** the pass calls the first, and the limit moves it on to the second
 - **Then** the v1 call's checkout has `.env` and no `docs/AGENTS.md`, the v2 call's has neither, and both trees are removed
   when the pass ends
 

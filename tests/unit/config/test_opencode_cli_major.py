@@ -4,7 +4,7 @@ at load, a v2 profile is refused in `roles.delegate`, and no message repeats a c
 import pytest
 from pydantic import ValidationError
 
-from l4.config.loader import ConfigSchemaError, load_config_text
+from l4.config.loader import load_config_text
 from l4.config.schema import Profile
 
 MODEL = "opencode-go/deepseek-v4.1-flash"
@@ -105,27 +105,31 @@ def test_no_message_holds_the_model_id_second_part():
     assert found and all("zzzsecret" not in message for message in found)
 
 
-# --- SCN-OCV-27 (L4-OCV-014): the delegate is not served by a v2 profile ---
-
-DELEGATE = (
-    "profiles.oc2 is in roles.delegate, but it runs OpenCode v2 (options.cli_major: 2), which does not serve the "
-    "delegate in this release (its read-only mode, L4-DLG-016, is not recorded on v2): remove oc2 from "
-    "roles.delegate or use a cli_major: 1 profile"
-)
+# --- SCN-OCV-27 (L4-OCV-014): a v2 profile serves the delegate (the load check of 0.4.28 to 0.4.62 is gone) ---
 
 
-def config(major: int, roles: str) -> str:
+def config(major: int, roles: str, delegate: str = "") -> str:
     return (
         f"profiles:\n  oc2: {{adapter: opencode, model: {MODEL}, auth: api_key, options: {{cli_major: {major}}}}}\n"
-        f"roles: {{{roles}}}\n"
+        f"roles: {{{roles}}}\n{delegate}"
     )
 
 
-def test_a_v2_profile_in_roles_delegate_is_refused_by_name():
-    with pytest.raises(ConfigSchemaError) as caught:
-        load_config_text(config(2, "judges: [oc2], delegate: [oc2]"))
-    assert DELEGATE in str(caught.value)
-    assert MODEL not in str(caught.value).replace(DELEGATE, "")
+def test_a_v2_profile_in_roles_delegate_loads():
+    """Inverted from `test_a_v2_profile_in_roles_delegate_is_refused_by_name`: it was refused with L4-OCV-014's text."""
+    cfg = load_config_text(config(2, "judges: [oc2], delegate: [oc2]"))
+    assert cfg.roles.delegate == ["oc2"] and cfg.roles.judges == ["oc2"]
+    assert cfg.profiles["oc2"].opencode_options().cli_major == 2
+
+
+def test_a_v2_delegate_loads_with_the_delegate_enabled():
+    cfg = load_config_text(config(2, "delegate: [oc2]", "delegate: {enabled: true, scope: all}\n"))
+    assert cfg.delegate.enabled is True and cfg.roles.delegate == ["oc2"]
+
+
+def test_the_old_refusal_text_is_gone_from_every_message():
+    cfg = load_config_text(config(2, "judges: [oc2], implementer: [oc2], delegate: [oc2]"))
+    assert cfg.roles.implementer == ["oc2"]  # nothing of the roles is refused
 
 
 def test_the_same_v2_profile_loads_in_the_other_roles():

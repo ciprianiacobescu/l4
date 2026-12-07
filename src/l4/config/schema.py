@@ -1131,18 +1131,3 @@ class L4Config(_Strict):
                     f"remove {name} from roles.{role}"
                 )
         return self
-
-    @model_validator(mode="after")
-    def _v2_profile_is_not_a_delegate(self) -> "L4Config":
-        """The delegate's read-only mode is not recorded on OpenCode v2, so a `cli_major: 2` profile in `roles.delegate`
-        is refused at load, not at the first question (L4-OCV-014). A profile in the other roles is unaffected."""
-        for name in self.roles.delegate:
-            profile = self.profiles.get(name)
-            options = profile.opencode_options() if profile is not None else None
-            if options is not None and options.cli_major == 2:
-                raise ValueFree(
-                    f"profiles.{name} is in roles.delegate, but it runs OpenCode v2 (options.cli_major: 2), which "
-                    f"does not serve the delegate in this release (its read-only mode, L4-DLG-016, is not recorded "
-                    f"on v2): remove {name} from roles.delegate or use a cli_major: 1 profile"
-                )
-        return self

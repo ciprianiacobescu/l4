@@ -31,7 +31,7 @@ tests first, runs them, sees them fail for the right reason, then changes the co
 
 ## 4. The environment-file mask (D4, L4-DLG-030)
 
-- [x] 4.1 Tests first in `tests/unit/delegate/test_worktree_mask_env.py`: the pure function (a root `.env`, `.ENV.Local`,
+- [x] 4.1 Tests first in `tests/unit/delegate/test_worktree_mask_env.py` (the pass-level cases that need a v2 delegate to load are in `test_v2_delegate.py`, group 6): the pure function (a root `.env`, `.ENV.Local`,
   `prod.env`, a nested `a/b.env.bak`, a link named so, a directory named `x.env` kept, `.git` untouched, a link not
   followed), the pass (a v2 delegate's cwd has none, the git tree still reads them; a v1 call then a v2 call in one pass: v1
   keeps `.env`, v2 does not; both trees are removed), the mask raising (no process starts, no tree cached or left).
@@ -47,7 +47,7 @@ tests first, runs them, sees them fail for the right reason, then changes the co
 
 ## 6. The load check (D7, its own commit)
 
-- [ ] 6.1 Tests first: a configuration with `delegate.enabled: true` and `roles.delegate: [<v2 profile>]` loads; a v1
+- [x] 6.1 Tests first: a configuration with `delegate.enabled: true` and `roles.delegate: [<v2 profile>]` loads; a v1
   delegate loads; a v2 profile in the other roles is unaffected; invert `test_a_v2_profile_in_roles_delegate_is_refused_by_name`.
-- [ ] 6.2 Remove `_v2_profile_is_not_a_delegate`; `docs/runbook.md` says a v2 profile may be a delegate and drops the
+- [x] 6.2 Remove `_v2_profile_is_not_a_delegate`; `docs/runbook.md` says a v2 profile may be a delegate and drops the
   refused-at-load row.
