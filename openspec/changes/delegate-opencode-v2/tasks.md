@@ -5,17 +5,17 @@ tests first, runs them, sees them fail for the right reason, then changes the co
 
 ## 1. Spec
 
-- [ ] 1.1 `docs/SPEC.md` (L4-OCV-014, L4-OCV-021, L4-DLG-015, L4-DLG-016, L4-DLG-030, the adapter row, the sample, L4-OCV-005's
+- [x] 1.1 `docs/SPEC.md` (L4-OCV-014, L4-OCV-021, L4-DLG-015, L4-DLG-016, L4-DLG-030, the adapter row, the sample, L4-OCV-005's
   sentence, SCN-OCV-27, SCN-OCV-53..58, SCN-DLG-58, SCN-DLG-154..158, change-table row 148), CHANGELOG `## Unreleased`,
   this change; `scripts/check_spec.py docs/SPEC.md` and `openspec validate delegate-opencode-v2 --strict` pass.
 
 ## 2. The read-only configuration (D1, D2, L4-OCV-014)
 
-- [ ] 2.1 Tests first in `tests/unit/agents/test_opencode_v2_read_only.py`: the `permissions` and `lsp` of the paid and the
+- [x] 2.1 Tests first in `tests/unit/agents/test_opencode_v2_read_only.py`: the `permissions` and `lsp` of the paid and the
   free model equal the probe's fixtures (`tests/fixtures/recorded/opencode/2.2.6/read-only-*.config.json`, `RESULT_DIR`
   substituted), `agents.build.steps` is 25 (the fixtures say 40: the probe's own bound), `options.tools` and `options.steps`
   change nothing, implement and judge configurations are byte-identical to before and have no `lsp`.
-- [ ] 2.2 `_permissions` and `config_content_v2` get the read-only branch; `step_bound` returns `READ_ONLY_STEPS`.
+- [x] 2.2 `_permissions` and `config_content_v2` get the read-only branch; `step_bound` returns `READ_ONLY_STEPS`.
 
 ## 3. The run and the reply check (D3, D5, L4-OCV-021)
 

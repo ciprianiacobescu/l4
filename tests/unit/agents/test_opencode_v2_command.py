@@ -246,11 +246,11 @@ def test_a_read_only_request_is_refused_before_anything_starts(tmp_path):
     assert not (tmp_path / "step").exists()  # not even the step's private directory
 
 
-def test_no_read_only_configuration_or_bound_exists():
-    with pytest.raises(AdapterError, match="read.only"):
-        config_content_v2(READ_ONLY, RESULT_DIR, PAID, None)
-    with pytest.raises(AdapterError, match="read.only"):
-        step_bound(READ_ONLY, None)
+def test_a_read_only_configuration_and_bound_exist_now():
+    """Inverted (L4-OCV-014): the configuration and the bound of the delegate's mode are the allow-list of
+    `test_opencode_v2_read_only.py`, no longer an `AdapterError`."""
+    assert json.loads(config_content_v2(READ_ONLY, RESULT_DIR, PAID, None))["lsp"] is False
+    assert step_bound(READ_ONLY, None) == 25
 
 
 # -- SCN-OCV-10: a free judge is never deny-all only -----------------------------------------------

@@ -49,3 +49,17 @@ Message and part ids, project hashes and timestamps stay. No file holds a key.
 
 The probe's hello was checked live (paid and free, mac and box), but its raw stream was not kept, so the hello has no
 fixture.
+
+## Read-only (delegate) probe, 2026-12-07 (`delegate-opencode-v2`)
+
+macOS arm64, no sandbox, an isolated HOME and XDG directories, `@opencode/cli` 2.2.6, `opencode-go/deepseek-v4.1-flash` and
+`opencode/nemotron-3.5-lightning-free`.
+
+- `read-only-keyed.config.json`, `read-only-free.config.json`: the `OPENCODE_CONFIG_CONTENT` that the probe ran for the
+  paid and for the free model, copied unchanged (the result directory is the placeholder `RESULT_DIR`; the two files
+  are equal). Their `agents.build.steps` is the probe's own 40: L4 fixes 25 (L4-OCV-014), and the tests compare the
+  `permissions` and `lsp` of the fixtures and assert the 25 apart.
+- `read-only-tool-events.json`: four `tool_use` events of the probe's streams, one object per kind and unchanged except
+  for the path scrub of rule 1 above: a `read` of `.env` denied (`Permission denied: read`), a `shell` the run could not
+  ask about (`... cannot ask the user for permission ...`), a call to a tool the request did not offer (`No tool named
+  "execute" is currently available`) and a `skill` call that ended in `Unable to load skill probe`.

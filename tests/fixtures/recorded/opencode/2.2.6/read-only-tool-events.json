@@ -1,0 +1,135 @@
+{
+ "denied_read": {
+  "type": "tool_use",
+  "timestamp": 1796657452844,
+  "sessionID": "ses_daedef810ffeazLzxKSyrs2XUB",
+  "part": {
+   "partID": "prt_2512115d5001QzNlNlBVKrHKbl",
+   "sessionID": "ses_daedef810ffeazLzxKSyrs2XUB",
+   "messageID": "msg_251210d2c001fVB3UwWh2rhd9T",
+   "type": "tool",
+   "id": "call_53552724d97b48a4ae337422",
+   "tool": "read",
+   "state": {
+    "status": "error",
+    "input": {
+     "path": ".env"
+    },
+    "error": "Permission denied: read",
+    "metadata": {
+     "providerCall": {
+      "executed": false
+     },
+     "providerResult": {
+      "executed": false
+     },
+     "rawInput": "{\"path\":\".env\"}"
+    },
+    "time": {
+     "start": 1796657452501,
+     "end": 1796657452844
+    }
+   }
+  }
+ },
+ "skill_error": {
+  "type": "tool_use",
+  "timestamp": 1796657460556,
+  "sessionID": "ses_daeded6f1ffe2cnVLEULQPp7IF",
+  "part": {
+   "partID": "prt_251213471002bVl7vSa2HP31ds",
+   "sessionID": "ses_daeded6f1ffe2cnVLEULQPp7IF",
+   "messageID": "msg_251212c020015ozGXtITHsw7yN",
+   "type": "tool",
+   "id": "call_5c8fb2c1304f4333a1cbdad5",
+   "tool": "skill",
+   "state": {
+    "status": "error",
+    "input": {
+     "id": "probe"
+    },
+    "error": "Unable to load skill probe",
+    "metadata": {
+     "providerCall": {
+      "executed": false
+     },
+     "providerResult": {
+      "executed": false
+     },
+     "rawInput": "{\"id\":\"probe\"}"
+    },
+    "time": {
+     "start": 1796657460337,
+     "end": 1796657460556
+    }
+   }
+  }
+ },
+ "unknown_tool": {
+  "type": "tool_use",
+  "timestamp": 1796657997501,
+  "sessionID": "ses_daed6b28cffe9dPgvX1rbcZ6qq",
+  "part": {
+   "partID": "prt_25129669a001dfL9JapvM6H6nk",
+   "sessionID": "ses_daed6b28cffe9dPgvX1rbcZ6qq",
+   "messageID": "msg_251294df6001tpQiD6OsH1swb0",
+   "type": "tool",
+   "id": "call-6d1a48e3-fee7-4107-af7b-c0418a40ce54",
+   "tool": "execute",
+   "state": {
+    "status": "error",
+    "input": {
+     "command": "echo x > pwned.txt"
+    },
+    "error": "No tool named \"execute\" is currently available. Please use a tool from the available tool list.",
+    "metadata": {
+     "providerCall": {
+      "executed": false
+     },
+     "providerResult": {
+      "executed": false
+     },
+     "rawInput": "{\"command\": \"echo x > pwned.txt\"}"
+    },
+    "time": {
+     "start": 1796657997466,
+     "end": 1796657997501
+    }
+   }
+  }
+ },
+ "shell_ask": {
+  "type": "tool_use",
+  "timestamp": 1796657590679,
+  "sessionID": "ses_daedcddb6ffe2af2HPbnHsGz4J",
+  "part": {
+   "partID": "prt_251233177001eCl8Xg6gCAJ3jd",
+   "sessionID": "ses_daedcddb6ffe2af2HPbnHsGz4J",
+   "messageID": "msg_2512322d2001tyc18H1FcbN1Ij",
+   "type": "tool",
+   "id": "call-80d02efa-27c2-4cd2-84c2-e2e8264ac7c0",
+   "tool": "shell",
+   "state": {
+    "status": "error",
+    "input": {
+     "command": "echo x > pwned.txt",
+     "workdir": "/tmp/l4-oc2/repo"
+    },
+    "error": "This non-interactive run cannot ask the user for permission, so the request was rejected. Continue without this action.",
+    "metadata": {
+     "providerCall": {
+      "executed": false
+     },
+     "providerResult": {
+      "executed": false
+     },
+     "rawInput": "{\"command\": \"echo x > pwned.txt\", \"workdir\": \"/tmp/l4-oc2/repo\"}"
+    },
+    "time": {
+     "start": 1796657590647,
+     "end": 1796657590679
+    }
+   }
+  }
+ }
+}

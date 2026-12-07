@@ -81,6 +81,7 @@ from l4.sandbox.home import uv_dirs
 
 JUDGE_STEPS = 3  # one answering step, one tolerated rejected attempt, v2's forced tool-less summary (D6)
 IMPLEMENT_STEPS = 200  # about 10x the largest recorded tool-call count: only a model that never ends reaches it
+READ_ONLY_STEPS = 25  # the delegate's read-only run (L4-OCV-014): the recorded maximum of 69 runs was 15, p90 6
 DATA_DIR = "opencode2-data"  # the private `XDG_DATA_HOME` of a profile that needs no stored login (L4-OCV-017)
 STATE_DIR = "opencode2-state"  # the empty `XDG_STATE_HOME` of the run, in the step's private directory
 EXPORT_STATE_DIR = "opencode2-export-state"  # the export's own (SCN-OCV-06: each call has a state directory of its own)
@@ -146,8 +147,10 @@ def _refuse_read_only(policy: PermissionPolicy) -> None:
 
 def step_bound(policy: PermissionPolicy, options: OpencodeOptions | None) -> int:
     """`agents.build.steps` (L4-OCV-006): `options.steps.judge` (default 3) for every judge-mode call and the hello,
-    `options.steps.implement` (default 200) for an implementer step."""
-    _refuse_read_only(policy)
+    `options.steps.implement` (default 200) for an implementer step, and a fixed `READ_ONLY_STEPS` for the delegate's
+    read-only mode, which `options.steps` does not move (L4-OCV-014)."""
+    if policy.mode == "read_only":
+        return READ_ONLY_STEPS
     steps = options.steps if options is not None else None
     if policy.mode == "judge":
         return steps.judge if steps is not None and steps.judge is not None else JUDGE_STEPS
@@ -163,6 +166,19 @@ def _permissions(
 ) -> list[dict[str, str]]:
     """The ordered `permissions` array (design D5): the last matching rule wins, so broad rules come first and the
     `external_directory` deny-all precedes the allows for the private result directory [pinned by a test]."""
+    if policy.mode == "read_only":
+        # L4-OCV-014, the delegate: the allow-list the live probe ran on 2.2.6, the same for a paid and a free model
+        # (the free tier answered it without a 403) and never widened by `options.tools`. The `read` denials follow
+        # the allow; `grep` and `glob` ignore them (their permission resource is the pattern), which the checkout's
+        # mask answers (L4-DLG-030). Action names are free-form strings on v2: an unknown one is accepted silently, so
+        # the exact strings are pinned by a test against the probe's own configuration.
+        return [
+            _rule("*", "deny"), _rule("read", "allow"), _rule("read", "deny", "*.env"),
+            _rule("read", "deny", "*.env.*"), _rule("glob", "allow"), _rule("grep", "allow"),
+            _rule("external_directory", "deny"),
+            _rule("external_directory", "allow", f"{result_dir}/**"),
+            _rule("external_directory", "allow", f"{result_dir}/*"),
+        ]  # fmt: skip
     if policy.mode == "judge":
         if refuse == "ask":  # a full deny gets a 403 from the free tier on v2 [V]; run mode refuses an ask on the spot
             return [_rule("*", "deny"), _rule("read", "ask"), _rule("shell", "ask")]
@@ -205,7 +221,8 @@ def config_content_v2(
 ) -> str:
     """`OPENCODE_CONFIG_CONTENT` in the native v2 shape (L4-OCV-005): `$schema`, `snapshots`, `share`, `update`, the
     ordered `permissions` and `agents.build.steps`. No v1 key (`permission`, `tools`, `snapshot`, `autoupdate`) and no
-    `list` or `doom_loop` rule, which are not v2 actions. A read-only policy raises (amendment E4). With
+    `list` or `doom_loop` rule, which are not v2 actions. The read-only policy (the delegate, L4-OCV-014) adds the
+    top-level `lsp: false` last: no language server starts in the checkout. With
     `options.max_output_tokens` the model's `limit.output` follows `agents` as `providers.<provider>.models.<id>`: the
     loader merges it over the catalog's limit (L4-OCV-020). The block is not limit-only [I, from the 2.2.6 binary's
     strings, not seen in a request]: a provider named in `providers` gets `activation="enabled"`; an enabled provider
@@ -222,6 +239,8 @@ def config_content_v2(
     if options is not None and options.max_output_tokens is not None and "/" in model:
         provider, _, model_id = model.partition("/")
         config["providers"] = {provider: {"models": {model_id: {"limit": {"output": options.max_output_tokens}}}}}
+    if policy.mode == "read_only":
+        config["lsp"] = False
     return json.dumps(config, separators=(",", ":"))
 
 
