@@ -2,6 +2,7 @@
 argv builder, the isolation environment, the native configuration and the step bounds. Nothing here starts a process;
 the parser and the run are later groups."""
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -228,22 +229,25 @@ class Recorder:
 
     def run(self, argv, env, cwd, **kw):
         self.calls.append({"argv": list(argv), "env": dict(env), "cwd": cwd})
+        kw["stdout_path"].parent.mkdir(parents=True, exist_ok=True)
+        kw["stdout_path"].write_text("")  # a run that printed nothing
         return ProcOutcome(0)
 
 
 READ_ONLY = PermissionPolicy("read_only")
 
 
-def test_a_read_only_request_is_refused_before_anything_starts(tmp_path):
+def test_a_read_only_request_is_served_and_starts_a_process(tmp_path):
+    """Inverted (L4-OCV-014, SCN-OCV-27 adapter part): it was an `AdapterError` before anything started."""
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "opencode2").write_text("#!/bin/sh\n")
+    (tmp_path / "bin" / "opencode2").chmod(0o755)
     proc = Recorder()
-    req = request(tmp_path, READ_ONLY, role="delegate")
+    req = dataclasses.replace(request(tmp_path, READ_ONLY, role="delegate"), env={"PATH": str(tmp_path / "bin")})
     adapter = OpenCodeV2Adapter(proc)
-    with pytest.raises(AdapterError, match="read.only"):
-        adapter.run(req)
-    with pytest.raises(AdapterError, match="read.only"):
-        adapter.build_command(req, exe=EXE, workdir=req.cwd)
-    assert proc.calls == []
-    assert not (tmp_path / "step").exists()  # not even the step's private directory
+    assert adapter.build_command(req, exe=EXE, workdir=req.cwd)[:4] == [EXE, "run", "--standalone", "--format"]
+    out = adapter.run(req)
+    assert [c["cwd"] for c in proc.calls] == [req.cwd] and out.status == "error"  # started; it printed nothing
 
 
 def test_a_read_only_configuration_and_bound_exist_now():

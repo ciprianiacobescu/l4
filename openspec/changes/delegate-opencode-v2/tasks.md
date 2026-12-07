@@ -19,14 +19,14 @@ tests first, runs them, sees them fail for the right reason, then changes the co
 
 ## 3. The run and the reply check (D3, D5, L4-OCV-021)
 
-- [ ] 3.1 Tests first (same file and `test_opencode_v2_run`'s fake runner): the started process gets the read-only
+- [x] 3.1 Tests first (same file and `test_opencode_v2_run`'s fake runner): the started process gets the read-only
   `OPENCODE_CONFIG_CONTENT`, the request's cwd, the isolation variables and no `GITHUB_TOKEN`, `CI_JOB_TOKEN` or
   `L4_FORGE_TOKEN` (the request's environment is `build_agent_env` of a host that holds them); no result file is created
   or read; a completed `skill`, `shell` or `write` call fails the reply; a denial and a `No tool named` error do not; the
   stream lines come from the probe's recorded events. Invert the tests that asserted the refusal
   (`test_a_read_only_request_is_refused_before_anything_starts`, `test_no_read_only_configuration_or_bound_exists`,
   `test_the_adapter_has_no_read_only_parse`).
-- [ ] 3.2 Remove `_refuse_read_only` and its three calls; `run` takes the read-only branch (`judge` false, no result file);
+- [x] 3.2 Remove `_refuse_read_only` and its three calls; `run` takes the read-only branch (`judge` false, no result file);
   `parse(read_only=...)`; `_scan_v2` keeps a `No tool named` error out of `ran`.
 
 ## 4. The environment-file mask (D4, L4-DLG-030)

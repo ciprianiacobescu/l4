@@ -423,10 +423,10 @@ def test_a_judge_reply_without_a_valid_object_keeps_the_repair_detail(tmp_path):
     assert bad.status == "error" and bad.rejected == {"other": 1}
 
 
-def test_the_adapter_has_no_read_only_parse():
-    """Amendment E4: the delegate's read-only mode is not served, so `parse` takes no `read_only`."""
-    with pytest.raises(TypeError):
-        OpenCodeV2Adapter().parse([], exit_code=0, raw_events_path=Path("x"), step_bound=3, read_only=True)  # type: ignore[call-arg]
+def test_the_adapter_parses_a_read_only_run():
+    """Inverted (L4-OCV-014): `parse` takes `read_only` (the delegate's mode, L4-OCV-021); it was a `TypeError`."""
+    out = OpenCodeV2Adapter().parse([], exit_code=0, raw_events_path=Path("x"), step_bound=25, read_only=True)
+    assert out.status == "error"  # no stream: nothing to read a reply from
 
 
 @pytest.mark.parametrize(

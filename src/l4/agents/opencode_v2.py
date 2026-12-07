@@ -7,8 +7,8 @@ command layer:
 Every v2 call is standalone (without it a per-user daemon serves a later client the first client's environment
 [V, row 8]) and has an empty `XDG_STATE_HOME` of its own, so a missed flag still cannot find a shared `service.json`.
 `XDG_DATA_HOME` is redirected only for a profile that needs no stored login (L4-OCV-017): otherwise the credentials
-and `opencode.db` live there. v2 has no `--pure` and no `--dir`; the cwd is the worktree (implement) or the empty judge
-directory (judge). The configuration is the native v2 shape, not v1's, which v2 only normalises in memory (design D5).
+and `opencode.db` live there. v2 has no `--pure` and no `--dir`; the cwd is the worktree (implement), the delegate's
+masked checkout (read-only, L4-OCV-021) or the empty judge directory (judge). The configuration is the native v2 shape, not v1's, which v2 only normalises in memory (design D5).
 The parser is below (B5); the run and the probe are B6.
 
 The run is followed by `opencode2 session export --standalone <session id>` (stdin closed, 60 s, the same wrap), whose
@@ -43,7 +43,7 @@ from l4.agents.base import (
     read_result_file,
     wrap_command,
 )
-from l4.agents.contract import attach_file_result, attach_judge_reply
+from l4.agents.contract import attach_file_result, attach_judge_reply, attach_read_only_reply
 from l4.agents.credentials import OPENCODE_API_KEY, credential_loader, no_stored_login, profile_credential_variable
 from l4.agents.opencode import (
     _AUTH_FAILED,
@@ -53,6 +53,7 @@ from l4.agents.opencode import (
     FREE_PREFIX,
     GIT_WRITES,
     HINT_400_KEY,
+    READ_TOOLS,
     _Stream,
     _tail,
     _unsupported_version,
@@ -133,16 +134,6 @@ def isolation_env_v2(
     if data_dir is not None:
         env["XDG_DATA_HOME"] = str(data_dir)
     return {**env, **(extra or {})}
-
-
-def _refuse_read_only(policy: PermissionPolicy) -> None:
-    """The read-only mode serves the delegate only, and nothing of it is recorded on v2 (amendment E4, L4-OCV-014):
-    a path that skipped the load check still fails closed."""
-    if policy.mode == "read_only":
-        raise AdapterError(
-            "the OpenCode v2 adapter has no read-only mode (the delegate is not served by options.cli_major: 2, "
-            "L4-OCV-014)"
-        )
 
 
 def step_bound(policy: PermissionPolicy, options: OpencodeOptions | None) -> int:
@@ -282,6 +273,12 @@ def _is_denial(state: Mapping[str, Any]) -> bool:
     )
 
 
+def _is_unknown_tool(state: Mapping[str, Any]) -> bool:
+    """A call to a tool the request did not offer: `No tool named "<x>" is currently available` [V, 2.2.6]."""
+    error = state.get("error")
+    return state.get("status") == "error" and isinstance(error, str) and error.startswith("No tool named")
+
+
 def _scan_v2(lines: Sequence[str]) -> _StreamV2:
     """The events of one v2 run: the v1 envelope `{type, sessionID, part}` [V, row 15]; `error` events carry
     `{type, message, status, response}`. Each text part loses a leaked leading reasoning (`strip_leading_think`)."""
@@ -320,6 +317,8 @@ def _scan_v2(lines: Sequence[str]) -> _StreamV2:
             state = part.get("state") if isinstance(part.get("state"), dict) else {}
             if _is_denial(state):
                 out.denials.append({"tool_name": part.get("tool"), "tool_input": state.get("input")})
+            elif _is_unknown_tool(state):
+                pass  # a call to a tool the request did not offer did nothing: neither a denial nor a tool that ran
             else:
                 out.ran.append(str(part.get("tool") or "unknown"))
         elif kind == "error" and isinstance(event.get("error"), dict):
@@ -417,7 +416,6 @@ class OpenCodeV2Adapter:
 
     def build_command(self, req: RunRequest, *, exe: str, workdir: Path | None = None) -> list[str]:
         """`workdir` is the process's cwd (the caller sets it); v2 has no `--dir`, so it is not in the argv."""
-        _refuse_read_only(req.permission_policy)
         model = req.profile.model
         if not model:
             raise AdapterError("an opencode profile needs a model (provider/model)")
@@ -427,7 +425,6 @@ class OpenCodeV2Adapter:
     def run(self, req: RunRequest) -> RunResult:
         """The run, then `session export` of its session (design D4, D7): both through the request's wrap, the export
         with the run's environment but a state directory of its own, no credential loader and stdin closed."""
-        _refuse_read_only(req.permission_policy)  # before anything is created or started
         exe = resolve_tool(OPENCODE2_BINARY, req.env, forbid=(req.cwd,))
         if exe is None:
             raise AdapterError("opencode2 was not found on the agent PATH")
@@ -438,6 +435,7 @@ class OpenCodeV2Adapter:
         step_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         req.result_path.unlink(missing_ok=True)  # a leftover from an earlier step must not pass for this one's result
         judge = req.permission_policy.mode == "judge"
+        read_only = req.permission_policy.mode == "read_only"  # the delegate (L4-OCV-021): the cwd is its checkout
         workdir = judge_workdir(req) if judge else req.cwd
         options = req.profile.opencode_options()
         bound = step_bound(req.permission_policy, options)
@@ -478,8 +476,8 @@ class OpenCodeV2Adapter:
         result = self.parse(
             lines, exit_code=outcome.returncode, timed_out=outcome.timed_out or outcome.stalled,
             interrupted=outcome.interrupted, step_bound=bound, export=export, export_problem=problem,
-            result_text=None if judge else read_result_file(req.result_path), schema=req.result_schema, judge=judge,
-            model=model, raw_events_path=req.raw_events_path,
+            result_text=None if judge or read_only else read_result_file(req.result_path), schema=req.result_schema,
+            judge=judge, read_only=read_only, model=model, raw_events_path=req.raw_events_path,
             stderr_tail=_tail(req.raw_events_path.with_suffix(".stderr")),
         )  # fmt: skip
         return output_limit_hint(result, options, 2)
@@ -523,14 +521,17 @@ class OpenCodeV2Adapter:
         result_text: str | None = None,
         schema: dict[str, Any] | None = None,
         judge: bool = False,
+        read_only: bool = False,
         model: str | None = None,
         now: datetime | None = None,
         stderr_tail: str = "",
     ) -> RunResult:
         """Status by design D7, the first rule that applies (L4-OCV-007). `export` is the parsed `session export`
         document, None when it is unavailable (`export_problem` says why: no session id, exit, timeout, not JSON).
-        `step_bound` is `agents.build.steps` of the run (required: a forgotten bound would fail open). Pure. There is no
-        read-only parse: the delegate is not served on v2 (amendment E4)."""
+        `step_bound` is `agents.build.steps` of the run (required: a forgotten bound would fail open). Pure. A
+        `read_only` run (the delegate, L4-OCV-021) replies in its last message: a call refused before it ran, or to a
+        tool the request did not offer, voids nothing (the reply must be valid), a tool outside the read set that
+        completed voids the run."""
         stream = _scan_v2(lines)
         result = RunResult(
             status="error", raw_events_path=raw_events_path, final_text="\n".join(stream.texts) or None,
@@ -559,7 +560,7 @@ class OpenCodeV2Adapter:
                 result.detail = f"step_bound: opencode2 stopped at agents.build.steps {step_bound}"
         elif has_outcome:  # 5
             if outcome == "succeeded":
-                self._attach_result(result, judge, result_text, schema)
+                self._attach_result(result, judge, result_text, schema, read_only, stream)
             else:  # fallback `not_ok_named` (U7): `succeeded` and `failed` have been seen; any other is named, not ok
                 shown = outcome if isinstance(outcome, str) else json.dumps(outcome, default=str)[:80]
                 result.detail = f"opencode2 session outcome {shown}"
@@ -567,7 +568,7 @@ class OpenCodeV2Adapter:
         elif stream.last_reason == "stop":  # 6
             # fallback `export_decides` (U5): the final `step_finish` is often missing on 2.0.32 (3 of 16 runs emit it)
             # and was once in 23 runs on 2.2.6 [V], so it counts only when the export cannot decide: the v1 rule
-            self._attach_result(result, judge, result_text, schema)
+            self._attach_result(result, judge, result_text, schema, read_only, stream)
         elif stream.denials:
             result.status = "permission_blocked"
             tools = sorted({str(d["tool_name"]) for d in stream.denials})
@@ -579,9 +580,30 @@ class OpenCodeV2Adapter:
         return result
 
     @staticmethod
-    def _attach_result(result: RunResult, judge: bool, result_text: str | None, schema: dict[str, Any] | None) -> None:
+    def _attach_result(
+        result: RunResult, judge: bool, result_text: str | None, schema: dict[str, Any] | None,
+        read_only: bool = False, stream: _StreamV2 | None = None,
+    ) -> None:  # fmt: skip
         """A judge replies in its last message (the text after the last tool call: a v2 judge may write prose around a
-        rejected attempt before it answers), sliced and validated by the one shared slicer; an implementer by file."""
+        rejected attempt before it answers), sliced and validated by the one shared slicer; an implementer by file. A
+        read-only run (the delegate) replies in its last message too, as v1's does (L4-OCV-021): the last top-level
+        object, void when a tool outside the read set completed (a `skill` call included: v2 offers it under a deny and
+        its call ends in an error that is not a refusal), and a run that ended on refused calls with no valid reply
+        says so (the pass defers it, it is no bad reply)."""
+        if read_only:
+            outside = sorted({tool for tool in (stream.ran if stream else ()) if tool not in READ_TOOLS})
+            if outside:
+                result.detail = f"opencode2 called a tool outside the read set ({', '.join(outside)})"
+                return
+            attach_read_only_reply(result, result.last_message, result.final_text, schema)
+            if result.structured is None and stream is not None and stream.denials:
+                refused = sorted({str(d["tool_name"]) for d in stream.denials})
+                result.rejected = None
+                result.detail = (
+                    f"opencode2's permission rules rejected a tool call ({', '.join(refused)}) and the run ended "
+                    "without a valid reply"
+                )
+            return
         if judge:
             attach_judge_reply(result, result.last_message, schema)
         else:
