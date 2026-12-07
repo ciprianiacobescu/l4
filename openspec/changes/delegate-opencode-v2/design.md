@@ -95,7 +95,12 @@ unaffected, and a `cli_major: 1` delegate loads as before. The tests that assert
 - v1's `grep` reads `.env` contents (the same pattern-resource behaviour, [V] 1.18.34): a follow-up decides whether v1's
   delegate checkout also removes `*.env` files. L4-DLG-016's sentence "so a `.env` file stays unreadable" is reworded to say
   what the `read` denials do and where they stop.
-- A live delegate question end to end on a Linux runner with the bubblewrap sandbox [U].
+- A live delegate question end to end in a consumer's pipeline [U]. What was run on Linux (2.2.6, bubblewrap, in a
+  container): the pass's own `_call`, with the real masks, sandbox, adapter and process runner. The environment-file
+  contents never appeared, paths outside the checkout were refused and the checkout did not change. A scripted model
+  then made 26 forbidden calls: all were refused, and a control run that allowed everything let shell, write, edit and
+  webfetch through [V]. Stubbed there: the pass's constructor, the profile choice, the questions file, the ledger and the
+  citation check.
 - The free models of the owner's own consumers on v2 read-only (two were unavailable during the probe) [U].
 - `list` is not an action and `lsp` is not a tool: nothing else of v2's surface is probed.
 
