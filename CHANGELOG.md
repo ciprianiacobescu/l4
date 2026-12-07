@@ -6,6 +6,13 @@ release is the tag `src-vX.Y.Z` on `amaster`; the release commit on branch `rele
 The harness is before 1.0. Each entry says what was added, what changed in behaviour and what was fixed, so a
 consumer can decide when to move its pin (`l4 upgrade --harness-ref vX.Y.Z`).
 
+## Unreleased
+
+### Added
+- An OpenCode 2 profile (`options.cli_major: 2`) can now be a delegate: a `cli_major: 2` profile in `roles.delegate` loads, and the v2 adapter serves the delegate's read-only mode. Until now the load refused it (0.4.28 shipped OpenCode 2 before any live run recorded the read-only mode). A live probe of `@opencode/cli` 2.2.6 recorded it, and the configuration is the probed one: `*:* deny`, then `read` (with the `*.env` and `*.env.*` denials after it), `glob` and `grep`, and the private directory for `external_directory`, plus `lsp: false` and at most 25 steps, the same for a paid and a free-tier model (L4-OCV-014). The run starts in the delegate's detached checkout with the isolation of every v2 call and the agent environment the delegate already builds (no forge or CI token); its reply is the last top-level object after the last tool call, and a run fails the reply when a tool outside `read`, `glob` and `grep` completed, a `skill` call included (L4-OCV-021).
+- The checkout of a v2 delegate has every `*.env` and `*.env.*` file removed, in any case and at any depth, besides the nested instruction files and the links that every opencode delegate's checkout already loses (L4-DLG-030). OpenCode's `read` denials of those names do not stop `grep` or `glob`, whose permission resource is the search pattern, not the path: with the denials in place the probe's `grep` printed the contents of a `.env` file, and with the files removed it found nothing. The git tree the claims resolve against is untouched, and the removal fails closed (no call starts).
+- **Upgrade:** nothing to do. A v2 profile is added to `roles.delegate` by the owner (and the delegate's own settings, `delegate.enabled`, stay as they are). A v1 delegate behaves as before, including a limit that this change records and does not fix: on the pinned OpenCode 1.18.34 the same `grep` reads the `.env` contents of a v1 delegate's checkout, which keeps its environment files. A `cli_major: 2` profile whose binary reports OpenCode 1, or the reverse, fails the probe's `binary` step and the question escalates, as a v1 profile on a v2 binary already did.
+
 ## 0.4.62 (2026-11-29)
 
 ### Changed
