@@ -31,11 +31,11 @@ tests first, runs them, sees them fail for the right reason, then changes the co
 
 ## 4. The environment-file mask (D4, L4-DLG-030)
 
-- [ ] 4.1 Tests first in `tests/unit/delegate/test_worktree_mask_env.py`: the pure function (a root `.env`, `.ENV.Local`,
+- [x] 4.1 Tests first in `tests/unit/delegate/test_worktree_mask_env.py`: the pure function (a root `.env`, `.ENV.Local`,
   `prod.env`, a nested `a/b.env.bak`, a link named so, a directory named `x.env` kept, `.git` untouched, a link not
   followed), the pass (a v2 delegate's cwd has none, the git tree still reads them; a v1 call then a v2 call in one pass: v1
   keeps `.env`, v2 does not; both trees are removed), the mask raising (no process starts, no tree cached or left).
-- [ ] 4.2 `mask_env_files` in `src/l4/agents/opencode_v2.py`; `_detached(env_masked=True)`, its own cached tree and its
+- [x] 4.2 `mask_env_files` in `src/l4/agents/opencode_v2.py`; `_detached(env_masked=True)`, its own cached tree and its
   cleanup; `_call` asks for it for a `cli_major: 2` opencode delegate.
 
 ## 5. The major (D6, L4-DLG-016)

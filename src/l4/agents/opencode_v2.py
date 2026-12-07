@@ -20,12 +20,14 @@ prompt then EOF, the export `stdin=None` (the process runner gives it /dev/null)
 """
 
 import json
+import os
 import re
 import shutil
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -97,6 +99,8 @@ SWITCHES = (*DISABLE_SWITCHES, "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS")  # v2 read
 SUBCOMMANDS = (("run",), ("auth", "list"), ("session", "export"))
 # the shell patterns the agent may not run: the CLI by name (v2 only, L4-OCV-016), and through any install path
 OPENCODE_CLI = ("opencode*", "opencode2*", "*bin/opencode*")
+# the names of the `read` denials of L4-OCV-014, which `grep` and `glob` ignore (L4-DLG-030)
+ENV_FILE_PATTERNS = ("*.env", "*.env.*")
 # v1 tool name -> v2 permission action, for `options.tools`; `list` has none (glob and read cover it, refused at load)
 TOOL_ACTIONS = {
     "bash": "shell", "edit": "edit", "write": "edit", "patch": "edit", "read": "read", "glob": "glob", "grep": "grep",
@@ -234,6 +238,35 @@ def config_content_v2(
     if policy.mode == "read_only":
         config["lsp"] = False
     return json.dumps(config, separators=(",", ":"))
+
+
+def _is_env_name(name: str) -> bool:
+    lowered = name.lower()  # a case-insensitive filesystem reads `PROD.ENV` as `prod.env`
+    return any(fnmatchcase(lowered, pattern) for pattern in ENV_FILE_PATTERNS)
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def mask_env_files(root: Path) -> list[Path]:
+    """Remove the environment files below `root`, the root itself included, from a checkout that a `cli_major: 2`
+    delegate reads (L4-DLG-030): every file whose basename matches `*.env` or `*.env.*` in any case, and every symlink
+    so named, wherever it is. OpenCode's `read` denials of those patterns do not stop `grep` or `glob`, whose permission
+    resource is the search pattern, not the path [V, 2.2.6]. Links are listed, never entered or followed; `.git` is not
+    entered; a directory is never removed; the git tree is untouched, so claims that resolve against it still do.
+    Fails closed: a directory that cannot be read or a file that cannot be removed raises, and the caller starts
+    nothing. Returns what was removed."""
+    removed: list[Path] = []
+    for directory, subdirs, files in os.walk(root, onerror=_raise):  # links are listed, never followed
+        here = Path(directory)
+        linked = [d for d in subdirs if (here / d).is_symlink()]  # a link to a folder: removed if so named, not entered
+        subdirs[:] = [d for d in subdirs if d != ".git" and d not in linked]
+        for name in [*linked, *files]:
+            if _is_env_name(name):
+                (here / name).unlink(missing_ok=True)
+                removed.append(here / name)
+    return removed
 
 
 def _fresh_dir(path: Path) -> Path:
