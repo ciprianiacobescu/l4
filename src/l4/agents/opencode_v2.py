@@ -8,7 +8,8 @@ Every v2 call is standalone (without it a per-user daemon serves a later client 
 [V, row 8]) and has an empty `XDG_STATE_HOME` of its own, so a missed flag still cannot find a shared `service.json`.
 `XDG_DATA_HOME` is redirected only for a profile that needs no stored login (L4-OCV-017): otherwise the credentials
 and `opencode.db` live there. v2 has no `--pure` and no `--dir`; the cwd is the worktree (implement), the delegate's
-masked checkout (read-only, L4-OCV-021) or the empty judge directory (judge). The configuration is the native v2 shape, not v1's, which v2 only normalises in memory (design D5).
+masked checkout (read-only, L4-OCV-021) or the empty judge directory (judge). The configuration is the native v2
+shape, not v1's, which v2 only normalises in memory (design D5).
 The parser is below (B5); the run and the probe are B6.
 
 The run is followed by `opencode2 session export --standalone <session id>` (stdin closed, 60 s, the same wrap), whose
