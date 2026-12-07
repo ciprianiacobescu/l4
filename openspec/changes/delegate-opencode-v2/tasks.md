@@ -40,7 +40,7 @@ tests first, runs them, sees them fail for the right reason, then changes the co
 
 ## 5. The major (D6, L4-DLG-016)
 
-- [ ] 5.1 Tests through the real `_binary` (`tests/unit/delegate/test_v2_delegate.py`): a `cli_major: 2` profile on a binary
+- [x] 5.1 Tests through the real `_binary` (`tests/unit/delegate/test_v2_delegate.py`): a `cli_major: 2` profile on a binary
   that reports v1, and a `cli_major: 1` profile on one that reports v2, fail `binary` with the major text; a pass with
   either escalates with `no delegate profile is usable:` and records no deferral. Say in the report where the rule lives
   (no code change expected).
