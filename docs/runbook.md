@@ -3,7 +3,7 @@
 This runbook tells you how to operate the units of the L4 harness. It shows the states of a unit, how to find why a
 unit stopped, and the procedures that make a unit move again.
 
-It applies to harness 0.4.62 on GitHub and on GitLab. The text follows the rules of ASD-STE100 (Simplified
+It applies to harness 0.4.63 on GitHub and on GitLab. The text follows the rules of ASD-STE100 (Simplified
 Technical English): short sentences, one instruction in each step, and each warning before its step.
 
 Other documents:
@@ -24,7 +24,7 @@ Other documents:
 8. [How to retry something](#8-how-to-retry-something)
 9. [What your push does](#9-what-your-push-does)
 10. [Reference](#10-reference)
-11. [Known limits of 0.4.62](#11-known-limits-of-0462)
+11. [Known limits of 0.4.63](#11-known-limits-of-0463)
 12. [Delivery plans](#12-delivery-plans)
 13. [Reading the history (`l4 kg`)](#13-reading-the-history-l4-kg)
 
@@ -796,16 +796,16 @@ new run late, and the time is the difference between your clock and the forge's.
   starts a new window for that green: `task.attempts_renewed{questions, failed}` in the ledger, and the attempt numbers
   go on. Each question renews once, and a task gets at most two renewals that clear a failure between two `l4 retry`,
   `l4 resume` or `l4 restart`. An answer that unfreezes nothing renews nothing (L4-IMP-104).
-- From the next release, a run that merges your answer while it works records it (`question.answered`) before it
+- From 0.4.63, a run that merges your answer while it works records it (`question.answered`) before it
   starts the task again that the question held. The unfreeze of the answer, the label `l4:needs-answers` and `l4
   status` then agree in the same run (L4-QMD-012). A `questions.md` that the run cannot read is noted once as
   `guard.violation` with `rule: questions file`, and the run stops on it as before.
-- From the next release, an answer can correct a wrong red test of the same task in place. When the test is a Python
+- From 0.4.63, an answer can correct a wrong red test of the same task in place. When the test is a Python
   test that the task's own red step wrote, and your answer names its test file, red changes that test and not a copy
   (`task.red_unfrozen` before the step, `tests.superseded` with `reason: answer` before `task.red_ok`). The answer
   lets red correct the test in place only: red still cannot change a test of the base, of another task or of the
   parent unit, and a test file of another language is opened for green only (L4-IMP-123).
-- From the next release, green needs every red test of the task to pass, not only the tests of the last red step.
+- From 0.4.63, green needs every red test of the task to pass, not only the tests of the last red step.
   When an earlier red step wrote a test that still fails, the reason of the failed attempt says `written by an earlier
   red step of this task` and names its red commit. If no change of the code can make the test pass, the agent reports
   `blocked`. Answer that question and name the test file. A red test that a person removed is dropped and is listed in
@@ -2193,7 +2193,7 @@ The cause is a changed ledger file. It has a line that is not correct, a sequenc
 another unit. Or its `run_id` does not match the file name (a renamed or copied file).
 
 Before the hand-off, the ledger is on `<branch>` only. After the hand-off, new events are in `ledger-pending/` on the
-lock ref, and a revert on `<branch>` cannot reach them. Release 0.4.62 has no procedure for a corrupt `ledger-pending/`.
+lock ref, and a revert on `<branch>` cannot reach them. Release 0.4.63 has no procedure for a corrupt `ledger-pending/`.
 Report a harness defect.
 
 1. Fetch:
@@ -2262,7 +2262,7 @@ on the unit.
     works in`). Check out another branch there, or run `l4` from another checkout. Then run again.
   Upgrade the projects of a runner between pipelines: a job of the older harness that is still running holds
   the old lock path, so it does not exclude a job of the new one.
-- `l4 unlock` is not available in 0.4.62 (exit 2). On a self-hosted runner, if the process does not stop, stop the
+- `l4 unlock` is not available in 0.4.63 (exit 2). On a self-hosted runner, if the process does not stop, stop the
   process with the pid.
 
 ### 7.11a The prompt cut a spec file, or red names a criterion
@@ -2685,7 +2685,7 @@ creates `l4:resume` only. `l4 setup gitlab` creates no labels.
 | `l4 yolo check\|review\|activate\|status\|cancel\|resume\|report <plan-id>` | Operates a delivery plan ([section 12](#12-delivery-plans)). `check`, `status` and `report` only read. | The others: yes |
 | `l4 verify --unit <unit>` | Runs only the verification of an `implemented` or `verifying` unit. It also accepts an `awaiting_human` unit when all verdicts are answered. | Yes |
 
-These commands and options are not available in 0.4.62. `l4 --help` marks each with `(not yet implemented)`. They stop
+These commands and options are not available in 0.4.63. `l4 --help` marks each with `(not yet implemented)`. They stop
 with exit 2: `l4 unlock`, `l4 status --rebuild`, `l4 resume --extend-iterations`, `l4 resume --extend-cost`,
 `l4 run --time-budget`, `l4 verify --dry-run`.
 
@@ -3061,7 +3061,7 @@ Risks:
 32000 and that has no key: `<profile> asks for at most 32000 output tokens although its model entry allows <output>
 (OpenCode 1's default): set options.max_output_tokens to use it`. The note does not change the status of the check.
 
-## 11. Known limits of 0.4.62
+## 11. Known limits of 0.4.63
 
 These limits make operation more difficult. Know them before you start.
 

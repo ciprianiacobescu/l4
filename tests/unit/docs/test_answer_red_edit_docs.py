@@ -20,7 +20,7 @@ def read(*parts: str) -> str:
 
 
 def unreleased() -> str:
-    return read("CHANGELOG.md").split("## Unreleased\n", 1)[1].split("\n## ", 1)[0]
+    return read("CHANGELOG.md").split("## 0.4.63 (", 1)[1].split("\n## ", 1)[0]
 
 
 def requirement(text: str, name: str) -> str:
@@ -70,7 +70,7 @@ def test_the_change_table_has_row_147_and_the_template_scenarios_say_red_15() ->
 
 def test_the_changelog_has_an_unreleased_section_above_the_newest_release() -> None:
     changelog = read("CHANGELOG.md")
-    assert changelog.index("## Unreleased") < changelog.index("## 0.4.62 (")
+    assert changelog.index("## 0.4.63 (") < changelog.index("## 0.4.62 (")
     for name in REQUIREMENTS:
         assert name in unreleased(), name
     assert "**Upgrade:**" in unreleased()
@@ -78,7 +78,7 @@ def test_the_changelog_has_an_unreleased_section_above_the_newest_release() -> N
 
 def test_no_file_of_the_change_names_the_release() -> None:
     files = {p: p.read_text(encoding="utf-8") for p in CHANGE.rglob("*.md")}
-    files[Path("CHANGELOG.md#Unreleased")] = unreleased()
+    files[Path("CHANGELOG.md#0.4.63")] = unreleased()
     for path, text in files.items():
         assert not OTHER_VERSION.search(text), path
         assert "KEY" + "-----" not in text, path
