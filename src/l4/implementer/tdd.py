@@ -56,7 +56,8 @@ from l4.gates.hang import TIMEOUT_MARKER, HungTest, hung_tests
 from l4.gates.junit import TestCase, TestReport, fold_subtest_id
 from l4.gates.runner import GateResult
 from l4.gates.trace import trace_env
-from l4.implementer import red_check, resultalias
+from l4.implementer import own_red, red_check, resultalias
+from l4.implementer.answer_edit import AnswerEdit, red_grant
 from l4.implementer.base_run import VIA as BASE_VIA
 from l4.implementer.base_run import BaseRunResult, combine, confirmed_by_base_run
 from l4.implementer.browser_tests import (
@@ -319,6 +320,20 @@ class RedOutcome:
     held: HeldCheck | None = None  # status "held": a check L4 could not decide (L4-IMP-063)
     check: Literal["full", "targeted"] = "full"  # how this red step ran its tests (L4-IMP-120)
     files: tuple[str, ...] = ()  # a targeted red's new test files, as `task.red_ok` records them (L4-IMP-121)
+    required: frozenset[str] = frozenset()  # every id green must pass (L4-IMP-124): the step's own and the window's
+    earlier: Mapping[str, str] = field(default_factory=dict)  # an id of an earlier red step -> its red commit
+    dropped: tuple[str, ...] = ()  # earlier ids that the red commit's report lacks: no test to pass (L4-IMP-124)
+    dropped_recorded: bool = False  # `run_green` wrote their `tests.superseded{reason: "removed"}` once
+
+
+@dataclass(frozen=True)
+class RequiredRed:
+    """What green requires of the red tests of a task (`required_red`): `ids` every id to pass, `earlier` the ones of an
+    earlier red step with the commit of that step, `dropped` the earlier ids that no longer exist."""
+
+    ids: frozenset[str]
+    earlier: Mapping[str, str]
+    dropped: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -556,6 +571,7 @@ def classify_red(
     named_other: Collection[str] = (),
     named_unchanged: Collection[str] = (),
     named_proofs: Collection[str] = (),
+    answer_edited: Collection[str] = (),
 ) -> RedVerdict:
     """The failure reasons, in order (design D3.4); the first that holds is returned. `superseded`: the stale tests
     of a reopened task (`stale_tests`, L4-OPS-015) may be gone or fail, they are not regressions. `named_changed`:
@@ -567,14 +583,18 @@ def classify_red(
     lines nor in their file's shared lines: when one of them is among the regressed ids of `red broke existing tests`,
     the reason says why and what to do (L4-IMP-089). `named_proofs`: the changed named tests that count for a cited
     criterion (`named_tracing`, L4-IMP-093): a step with no new test and one of them is no "no new test" step.
-    `allowed_passing`: the new tests of a confirmed pre-satisfied criterion may pass. `failure_kinds`: every other new
-    test must fail by assertion or with the stub's NotImplementedError; any other error is reported by name (SPEC
-    check 3). `excerpt` turns the named tests into the failure text of the retry prompt."""
+    `answer_edited`: the report ids of the task's own earlier red tests that this step changed in place under a person's
+    answer (`answer_edit.red_grant`, L4-IMP-123, D4): each counts as a new test, in the "no new test" rule, in the
+    passing check and in the failure kind, and none is a regression, even one that passed at the step's base (another
+    task's code can make it pass). `allowed_passing`: the new tests of a confirmed pre-satisfied criterion may pass.
+    `failure_kinds`: every other new test must fail by assertion or with the stub's NotImplementedError; any other
+    error is reported by name (SPEC check 3). `excerpt` turns the named tests into the failure text of the retry
+    prompt."""
 
     def why(ids: Sequence[str]) -> str:
         return excerpt(head, ids) if excerpt is not None else ""
 
-    new = new_test_ids(base, head)
+    new = new_test_ids(base, head) | {i for i in answer_edited if i in head.tests}
     broken_modules = set(head.collection_errors) - set(base.collection_errors)
     if not new and not test_files_changed and not tests_added and not broken_modules:
         return RedVerdict(False, "no tests added")
@@ -588,7 +608,7 @@ def classify_red(
         i for i in base.ids_with("passed")
         if (i not in head.tests or head.tests[i].status != "passed") and i not in superseded
         and not any(names_test_id(i, path, name) for path, name in named_changed)
-        and not (i in named_other and i in head.tests)
+        and not (i in named_other and i in head.tests) and i not in answer_edited
     )  # fmt: skip
     if not new and not broken_modules and regressed:  # live M1.11 job 5810: an existing test edited in place
         return RedVerdict(
@@ -629,20 +649,38 @@ class GreenWhy(tuple):  # type: ignore[type-arg]
 
 
 def green_failures(
-    base: TestReport, red_ids: Sequence[str], gate: GateResult, superseded: Collection[str] = ()
-) -> "GreenWhy":
+    base: TestReport, red_ids: Sequence[str], gate: GateResult, superseded: Collection[str] = (),
+    earlier: Mapping[str, str] | None = None,
+) -> "GreenWhy":  # fmt: skip
     """Why the green gate run is not acceptable (empty when it is), and the ids of the tests the reason names.
-    `superseded`: the stale tests the red step replaced (L4-OPS-015) are not regressions. The result is that pair, with
-    `regressed` set for `green broke existing tests` (L4-IMP-105)."""
-    reason, ids, regressed = _green_judged(base, red_ids, gate, superseded)
+    `superseded`: the stale tests the red step replaced (L4-OPS-015) are not regressions. `earlier`: the ids of earlier
+    red steps of the task with their red commit (L4-IMP-124): a failing one is named with its step. The result is that
+    pair, with `regressed` set for `green broke existing tests` (L4-IMP-105)."""
+    reason, ids, regressed = _green_judged(base, red_ids, gate, superseded, earlier or {})
     found = GreenWhy((reason, ids))
     found.regressed = regressed
     return found
 
 
+EARLIER_RED_HINT = (
+    "if no change of the code can make an earlier test pass, report status blocked with a question that names its file"
+)
+
+
+def _earlier_failing(failing: Sequence[str], earlier: Mapping[str, str]) -> str:
+    """The clause that names the earlier red step of the failing ids that it wrote (L4-IMP-124); empty for none."""
+    mine = [i for i in failing if i in earlier]
+    if not mine:
+        return ""
+    commits = list(dict.fromkeys(earlier[i][:10] for i in sorted(mine)))
+    where = f"red commit{'s' if len(commits) > 1 else ''} {', '.join(commits)}"
+    return f"; written by an earlier red step of this task ({where}): {_list(mine)}; {EARLIER_RED_HINT}"
+
+
 def _green_judged(
-    base: TestReport, red_ids: Sequence[str], gate: GateResult, superseded: Collection[str]
-) -> tuple[str, list[str], tuple[str, ...]]:
+    base: TestReport, red_ids: Sequence[str], gate: GateResult, superseded: Collection[str],
+    earlier: Mapping[str, str],
+) -> tuple[str, list[str], tuple[str, ...]]:  # fmt: skip
     report = gate.report
     if hung := gate_hung(gate):
         return hang_reason(hung), [h.id for h in hung], ()
@@ -657,7 +695,7 @@ def _green_judged(
     red_ids = list(dict.fromkeys(fold_subtest_id(i) for i in red_ids))  # a subtest is its test (L4-GAT-006)
     failing = [i for i in red_ids if i not in report.tests or report.tests[i].status != "passed"]
     if failing:
-        return f"red tests still failing: {_list(failing)}", failing, ()
+        return f"red tests still failing: {_list(failing)}{_earlier_failing(failing, earlier)}", failing, ()
     regressed = [
         i for i in base.ids_with("passed")
         if (i not in report.tests or report.tests[i].status != "passed") and i not in superseded
@@ -970,6 +1008,7 @@ def _prompt(
     repair: Sequence[str] = (),
     carried: NearPass | None = None,
     *,
+    answer_edit: AnswerEdit | None = None,
     browser_tests: Sequence[str] = (),
     failing: str = "",
     retake_tests: bool = False,
@@ -1010,6 +1049,7 @@ def _prompt(
         stale_tests=tuple(sorted(stale.tests)) if stale else (), stale_changes=tuple(stale.changes) if stale else (),
         named_existing=named_listing(named) if named else (),
         named_kept=named.kept if named else (),
+        answer_edits=answer_edit.listing() if answer_edit is not None and role == "red" else (),
         data_blocks=(
             *((("answered questions", answers.text),) if answers.text else ()),
             *((("lessons", lessons.block),) if lessons.block else ()),
@@ -1116,6 +1156,7 @@ def agent_step(
     unfreeze: Unfreeze | None = None, *, adds_tests: bool = False, stale: StaleTests | None = None,
     ci_job: str | None = None, named: NamedTests | None = None, repair: Sequence[str] = (),
     carry: NearPass | None = None, browser_tests: Sequence[str] = (), failing: str = "", retake_tests: bool = False,
+    answer_edit: AnswerEdit | None = None,
 ) -> StepOutcome:  # fmt: skip
     """Run the implementer once in the agent sandbox, put protected paths back, and read its result. Raises
     `RoleLimit` when the agent says it is out of quota or logged out. `carry`: a near pass (L4-IMP-100) whose changes
@@ -1153,6 +1194,7 @@ def agent_step(
             browser_tests=browser_tests,
             failing=failing,
             retake_tests=retake_tests,
+            answer_edit=answer_edit,
         )
         wb.publish_prompt(published, prompt)
         # L4-IMP-019: a prompt-contract adapter hands over the object as written; the harness alone validates it
@@ -1331,6 +1373,7 @@ def step_or_replay(
     unfreeze: Unfreeze | None = None, *, adds_tests: bool = False, stale: StaleTests | None = None,
     ci_job: str | None = None, named: NamedTests | None = None, repair: Sequence[str] = (),
     carry: NearPass | None = None, browser_tests: Sequence[str] = (), failing: str = "", retake_tests: bool = False,
+    answer_edit: AnswerEdit | None = None,
 ) -> StepOutcome:  # fmt: skip
     """The step of `role`: an agent step, or, when a person accepted the question that held this step, the saved step
     replayed without an agent (L4-IMP-065). A saved step that cannot be replayed is a hold with a new question. A
@@ -1359,6 +1402,7 @@ def step_or_replay(
             browser_tests=browser_tests,
             failing=failing,
             retake_tests=retake_tests,
+            answer_edit=answer_edit,
         )
     drop_near_pass(wb, task.key, attempt, carry, "replay")  # a found step to replay, refused or not, comes first
     if isinstance(found, Refused):
@@ -1412,7 +1456,9 @@ _PREEXISTING_ADVICE = (
     "file. A statement that is not a plain definition (a call at import, a computed constant, a logger) reaches every "
     "test of its file: compute the value inside the new test, or put the new tests in a new file. If an existing test "
     "is wrong, report status blocked with a question that names it. A test that the task's text or a criterion names "
-    "(path::name) may be changed in place; name it there if it must change."
+    "(path::name) may be changed in place; name it there if it must change. An existing test that this task's own red "
+    "step wrote, and that a person's answer to your question named, may be changed in place too: the prompt lists it "
+    'under "Existing tests this answer lets you correct".'
 )
 
 
@@ -1471,12 +1517,32 @@ def split_named(found: Sequence[Tampered], named: NamedTests) -> tuple[list[Tamp
     return [t for t in found if t not in allowed], allowed
 
 
+def _answer_ids(changed: Sequence[Tampered], base: TestReport, head: TestReport) -> set[str]:
+    """The report ids, of the base run and of the step's own, that name an own test red changed in place under an answer
+    (by file and qualified name `module[.Class]::function`, never by the function name alone): a parametrised test gives
+    several, and an old id that the step no longer reports is one of them."""
+    wanted = {test_id(t.path, t.name) for t in changed}
+    return {i for i in {*base.tests, *head.tests} if own_red.qualified(i) in wanted} if wanted else set()
+
+
+def split_answered(found: Sequence[Tampered], grant: AnswerEdit) -> tuple[list[Tampered], list[Tampered]]:
+    """(still rejected, own tests changed in place). A test that a person's answer grants (`answer_edit.red_grant`,
+    matched by file and qualified name) and that red changed in place is allowed (L4-IMP-123); one that red deleted,
+    bound again or left unparsable is not, and neither is any test outside the grant."""
+    pairs = set(grant.tests)
+    allowed = [t for t in found if t.kind == "changed" and (t.path, t.name) in pairs]
+    return [t for t in found if t not in allowed], allowed
+
+
 def preexisting_test_changes(
-    wb: Workbench, task: Task, base: str, stale: StaleTests | None, named: NamedTests | None = None
-) -> list[Tampered]:
+    wb: Workbench, task: Task, base: str, stale: StaleTests | None, named: NamedTests | None = None,
+    answered: AnswerEdit | None = None,
+) -> list[Tampered]:  # fmt: skip
     """L4-IMP-048: the tests that existed at `base` and that this red step changed, bound again or deleted (see
-    `_preexisting_changes`). `named`: a test the task's reviewed text names may be changed in place, never removed."""
-    return split_named(_preexisting_changes(wb, task, base, stale), named or NamedTests())[0]
+    `_preexisting_changes`). `named`: a test the task's reviewed text names may be changed in place, never removed.
+    `answered`: so may an own test that a person's answer grants (L4-IMP-123)."""
+    rest = split_named(_preexisting_changes(wb, task, base, stale), named or NamedTests())[0]
+    return split_answered(rest, answered)[0] if answered is not None else rest
 
 
 def named_other_changed(
@@ -1766,7 +1832,13 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
         wb.emit("named_tests.found", task=task.key, tests=list(listing), source=listed.source)
     for token, why in listed.kept:  # the names the text used that opened nothing: a person can see which and why
         wb.emit("named_tests.kept", task=task.key, token=token, reason=why)
-    step = step_or_replay(wb, "red", task, attempt, previous_failure, stale=stale, named=listed)
+    grant = red_grant(wb, task, base_report)  # L4-IMP-123: the own tests a person's answer lets red correct in place
+    for g in grant.grants:  # `kept` is recorded even when nothing opens: it is the only place that says why
+        wb.emit(
+            "task.red_unfrozen", task=task.key, question=g.question, answer_sha256=g.digest, by=g.by,
+            paths=list(g.paths), tests=list(g.ids), kept=[{"path": p, "why": why} for p, why in g.kept],
+        )  # fmt: skip
+    step = step_or_replay(wb, "red", task, attempt, previous_failure, stale=stale, named=listed, answer_edit=grant)
     if step.kind != "ok":
         wb.discard_changes()
         return _red_exit(step)
@@ -1796,7 +1868,7 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
         )
 
     def refuse_tampering() -> RedOutcome | None:  # before a hold: the person is never shown a tampering step
-        found = preexisting_test_changes(wb, task, base, stale, listed)
+        found = preexisting_test_changes(wb, task, base, stale, listed, grant)
         return _reject_preexisting(wb, found) if found else None
 
     def static_gates() -> RedOutcome | None:
@@ -1823,12 +1895,18 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
     gate, report = ran.gate, ran.report
     check_keys = ran.recorded(wb)  # task.red_ok's `check` and `files`: nothing for a `full` configuration (L4-IMP-120)
     head_s = gate.seconds if ran.check == "full" else 0.0  # a targeted run never bounds a whole-suite run
-    new_ids = new_test_ids(base_report, report)
     criteria = wb.provider.criteria(wb.ref)
     family = {c.id for c in criteria}
-    # the named tests red changed in place (L4-IMP-082, L4-IMP-089), found once: the test files do not change below
-    # (the variant runs swap production files and put them back byte for byte)
-    named_in_place = split_named(_preexisting_changes(wb, task, base, stale), listed)[1] if listed.tests else []
+    # the named tests red changed in place (L4-IMP-082, L4-IMP-089) and the own tests it changed under a person's
+    # answer (L4-IMP-123), found once: the test files do not change below (the variant runs swap production files and
+    # put them back byte for byte)
+    in_place = _preexisting_changes(wb, task, base, stale) if listed.tests or grant.tests else []
+    named_in_place = split_named(in_place, listed)[1] if listed.tests else []
+    answer_in_place = split_answered(split_named(in_place, listed)[0], grant)[1] if grant.tests else []
+    answer_ids = _answer_ids(answer_in_place, base_report, report)
+    new_ids = new_test_ids(base_report, report) | {
+        i for i in answer_ids if i in report.tests
+    }  # D4: red tests of the step
     other_in_place = named_other_changed(wb, base, listed, base_report, report) if listed.other else []
     named = named_tracing(  # L4-IMP-093: which of them trace a cited criterion like a new test
         named_in_place, other_in_place, base_report, report, family, cap_universe(wb.provider, family),
@@ -1839,7 +1917,8 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
     # need no new test in any task, and a passing new test of one is confirmed by the base specs without a run
     changed_named = {  # the report ids of the named tests red changed in place: no evidence of the base any more
         test for test in report.tests
-        if test in other_in_place or any(names_test_id(test, t.path, t.name) for t in named_in_place)
+        if test in other_in_place or test in answer_ids
+        or any(names_test_id(test, t.path, t.name) for t in named_in_place)
     }  # fmt: skip
     on_base = unchanged_on_base(wb, criteria, base_report, report, changed_named) if family else {}
     exempt = unchanged_criteria(wb, task, base_report) | set(on_base)
@@ -1951,6 +2030,18 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
                 "tests.superseded", task=task.key, tests=sorted({test_id(t.path, t.name) for t in named_changed}),
                 criteria=[], reason="named_by_task", source=listed.source, language="python",
             )  # fmt: skip
+        claimed: set[tuple[str, str]] = set()
+        for g in grant.opened:  # one record per question, each corrected test under the first answer that grants it
+            mine = [t for t in answer_in_place if (t.path, t.name) in set(g.tests) and (t.path, t.name) not in claimed]
+            claimed |= {(t.path, t.name) for t in mine}
+            ids = _answer_ids(mine, base_report, report)
+            if mine:
+                wb.emit(
+                    "tests.superseded", task=task.key, tests=sorted(i for i in ids if i in report.tests), criteria=[],
+                    reason="answer", question=g.question, answer_sha256=g.digest, base=base,
+                    vanished=sorted(i for i in ids if i in base_report.tests and i not in report.tests),
+                    language="python",
+                )  # fmt: skip
         changed_other = [(language_of(path), test) for path, test in listed.other if test in other_changed]
         for language in sorted({language for language, _ in changed_other}):
             wb.emit(
@@ -2104,13 +2195,13 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
     allowed = {t for tests in pre_satisfied.values() for t in tests}
     # only a counted named test that traces a CITED criterion is a red test of this step (L4-IMP-093, SCN-IMP-440)
     named_proofs = tuple(sorted({t for tests in tracing.values() for t in tests if t in counted}))
-    still_rejected = preexisting_test_changes(wb, task, base, stale, listed)
+    still_rejected = preexisting_test_changes(wb, task, base, stale, listed, grant)
     other_unchanged = [  # named, failing and not changed by red: the verdict says what to do (D3)
         t for t in listed.other_ids() if t not in other_in_place and t in report.tests
         and report.tests[t].status in ("failed", "error")
     ]  # fmt: skip
-    if broken := [t for t in still_rejected if (t.path, t.name) in set(listed.tests)]:
-        return _reject_preexisting(wb, broken)  # a named test is changed in place, never removed: before the verdict
+    if broken := [t for t in still_rejected if (t.path, t.name) in {*listed.tests, *grant.tests}]:
+        return _reject_preexisting(wb, broken)  # a named or granted test is changed in place, never removed: first
 
     def judge(judged: TestReport) -> RedVerdict:
         return classify_red(
@@ -2118,7 +2209,7 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
             failure_kinds=True, allowed_passing=allowed, excerpt=excerpter(wb),
             rules=trace_rules(wb.cfg.gates.test.command), superseded=stale.tests if stale else (),
             named_changed=[(t.path, t.name) for t in named_in_place], named_other=other_in_place,
-            named_unchanged=other_unchanged, named_proofs=named_proofs,
+            named_unchanged=other_unchanged, named_proofs=named_proofs, answer_edited=answer_ids,
         )  # fmt: skip
 
     verdict = judge(report)
@@ -2200,7 +2291,7 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
         return out
     new_tests = frozenset(new_ids)
     notes = result.notes_for_verifier  # the schema caps it at 2000 characters
-    if tracing and not open_criteria and not (named_changed or other_changed):
+    if tracing and not open_criteria and not (named_changed or other_changed or answer_in_place):
         # every cited criterion is pre-satisfied: the harness has proved it (L4-IMP-003). A named test that red
         # changed fails now and only green makes it pass, so the task is no already-satisfied one (L4-IMP-089)
         return finish_already_satisfied(proofs)
@@ -2228,9 +2319,11 @@ def run_red(wb: Workbench, task: Task, *, attempt: int, previous_failure: str | 
     wb.emit("task.red_committed", task=task.key, base=base, sha=sha)  # contract C22: the sha, which the commit lacked
     manifest = replace(frozen, red_sha=sha)
     wb.push()
+    needed = required_red(wb, task, new_tests, report)  # after the commit: its `task.red_committed` names the commit
     return RedOutcome(
         "ok", sha=sha, new_ids=new_tests, manifest=manifest, base_report=base_report, criteria=proofs,
-        superseded=replaced, check=ran.check, files=ran.files,
+        superseded=replaced, check=ran.check, files=ran.files, required=needed.ids, earlier=needed.earlier,
+        dropped=needed.dropped,
     )  # fmt: skip
 
 
@@ -2357,6 +2450,43 @@ def _run_without(wb: Workbench, sha: str, saved: Mapping[str, tuple[bytes, int]]
     return gate, exact
 
 
+def required_red(
+    wb: Workbench, task: Task, new_ids: Collection[str], report: TestReport,
+    *, events: Sequence[LedgerEvent] | None = None,
+) -> RequiredRed:  # fmt: skip
+    """The ids green must pass for `task` (L4-IMP-124): the ids of the red step just run (`new_ids`, always required)
+    and the ids of the earlier red steps of its window (`own_red.window`, folded by `own_red.red_ids`: less the stale,
+    removed and vanished ids of `tests.superseded` records), less the ones that `report` lacks. `report` is the one run
+    of the step's own red commit (run (a) of the step, or the run at the checkpoint of a resumed red): an earlier id
+    that it does not hold is `dropped` only when a person's commit removed or changed its file since the red commit
+    that recorded it (`own_red.removed_by_person`); an id that a harness step moved or deleted stays required, so that
+    a step cannot release its own earlier test (green fails naming it). The ledger is read from the run's files when
+    `events` is None."""
+    events = _ledger_events(wb) if events is None else events
+    new = frozenset(new_ids)
+    steps = own_red.window(events, task.key, wb.event_context.get("fix_unit"), git=wb.git)
+    ids: set[str] = set(new)
+    earlier: dict[str, str] = {}
+    dropped: list[str] = []
+    commits: dict[int, str] = {}
+    reads = own_red.Reads(wb.git)  # the trees and files that the drops read, once per call
+    for test, event in own_red.red_sources(events, within=steps).items():
+        if test in new:
+            continue
+        if id(event) not in commits:
+            commits[id(event)] = own_red.red_sha(wb.git, events, event) or ""
+        if (
+            test not in report.tests
+            and commits[id(event)]
+            and own_red.removed_by_person(wb.git, commits[id(event)], test, reads=reads)
+        ):
+            dropped.append(test)
+            continue
+        ids.add(test)
+        earlier[test] = commits[id(event)]
+    return RequiredRed(frozenset(ids), earlier, tuple(sorted(dropped)))
+
+
 def resume_red(wb: Workbench, task: Task) -> RedOutcome | None:
     """A run that died between the red commit and the green commit left the red checkpoint on the unit branch:
     redoing red there would fail ("no tests added"), so the task resumes at green. Needs the `task.red_ok` event of
@@ -2390,7 +2520,9 @@ def resume_red(wb: Workbench, task: Task) -> RedOutcome | None:
         wb.emit("task.red_check_disabled", task=task.key, attempt=0, why=why, tests=[], red_sha=sha)
     if gate.report is None or gate.report.collection_errors:
         raise BaselineFailed(f"the test gate cannot run at the red checkpoint: {gate.reason or 'collection errors'}")
-    base = TestReport({i: c for i, c in gate.report.tests.items() if i not in new_ids})
+    # L4-IMP-124: the same ids as after an unbroken red; the earlier red tests are red tests and no member of the base
+    needed = required_red(wb, task, new_ids, gate.report, events=ledger)
+    base = TestReport({i: c for i, c in gate.report.tests.items() if i not in needed.ids})
     # a named test red changed in place counts for its criterion (L4-IMP-093): it passed at the real base and fails at
     # this head, so the rebuilt base holds it as passing, and green must make it pass again as after an unbroken red
     for test in _named_proofs_of(event.data, new_ids):
@@ -2402,7 +2534,7 @@ def resume_red(wb: Workbench, task: Task) -> RedOutcome | None:
     files = tuple(str(f) for f in event.data.get("files") or ()) if targeted else ()
     return RedOutcome(
         "ok", sha=sha, new_ids=new_ids, manifest=manifest, base_report=base, check="targeted" if targeted else "full",
-        files=files,
+        files=files, required=needed.ids, earlier=needed.earlier, dropped=needed.dropped,
     )  # fmt: skip
 
 
@@ -2447,6 +2579,26 @@ def fix_gate_env(wb: Workbench) -> dict[str, str] | None:
         return None
 
 
+MAX_EARLIER_LISTED = 50
+
+
+def _record_earlier_red(wb: Workbench, task: Task, red: RedOutcome, attempt: int) -> None:
+    """L4-IMP-124: `task.earlier_red` once per green attempt that requires an id of an earlier red step or dropped one,
+    and, once per dropped id, `tests.superseded{reason: "removed"}`, so that the verifier does not expect a test that no
+    longer exists (the ids of every `task.red_ok` are `must_contain` of step 3's test gate). The outcome is reused by
+    the next attempt of the task: its records are written once."""
+    if not red.earlier and not red.dropped:
+        return
+    wb.emit(
+        "task.earlier_red", task=task.key, attempt=attempt, tests=sorted(red.earlier)[:MAX_EARLIER_LISTED],
+        dropped=[{"id": test, "why": "no longer exists"} for test in red.dropped],
+    )  # fmt: skip
+    if not red.dropped_recorded:
+        for test in red.dropped:
+            wb.emit("tests.superseded", task=task.key, tests=[test], criteria=[], reason="removed")
+        red.dropped_recorded = True
+
+
 def run_green(
     wb: Workbench, task: Task, red: RedOutcome, *, attempt: int, previous_failure: str | None = None,
     carry: NearPass | None = None,
@@ -2455,6 +2607,7 @@ def run_green(
     base = wb.head()
     run_setup(wb)
     static_baseline(wb, base)
+    _record_earlier_red(wb, task, red, attempt)
     human, named, source = _unfreeze_parts(wb, task, red.manifest)
     unfreeze = _combine(human, named)
     manifest = red.manifest
@@ -2484,7 +2637,7 @@ def run_green(
         )  # fmt: skip
     # L4-IMP-101: the red commit's own browser tests, read from git so that a resumed red counts the same
     browser = task_browser_tests(wb, f"{red.manifest.red_sha}^", red.manifest.red_sha) if e2e_configured(wb.cfg) else ()
-    browser = _runnable_browser_tests(wb, task, "green", browser, [*red.base_report.tests, *red.new_ids])
+    browser = _runnable_browser_tests(wb, task, "green", browser, [*red.base_report.tests, *red.required])
     step = step_or_replay(
         wb, "green", task, attempt, previous_failure, unfreeze, carry=carry,
         browser_tests=[f"{path}::{name}" for path, name in browser],
@@ -2511,19 +2664,19 @@ def run_green(
     reset = tree_before(wb)  # right before run 1: the tree a re-run starts from (L4-IMP-105)
     gate = wb.run_gate("test", wb.cfg.gates.test.command, reports=wb.cfg.gates.test.reports, extra_env=extra_env)
     stuck = restore_replay(wb, "test run")
-    why = green_failures(red.base_report, sorted(red.new_ids), gate, red.superseded)
+    why = green_failures(red.base_report, sorted(red.required), gate, red.superseded, red.earlier)
     suffix = ""
     if why[0] and why.regressed:  # the regression is the attempt's only reason
         again = recheck_step(
             wb, task=task.key, phase="green", attempt=attempt, run_1=gate, regressed=why.regressed,
-            red_tests=red.new_ids, reset=reset, extra_env=extra_env, guard=lambda: restore_replay(wb, "test re-run"),
+            red_tests=red.required, reset=reset, extra_env=extra_env, guard=lambda: restore_replay(wb, "test re-run"),
         )  # fmt: skip
         if again is not None:
             stuck = stuck or again.guard
             suffix = again.suffix
             if again.report is not None:  # judged again on the merged report: a later reason still fails the attempt
                 gate = replace(gate, report=again.report)
-                why = green_failures(red.base_report, sorted(red.new_ids), gate, red.superseded)
+                why = green_failures(red.base_report, sorted(red.required), gate, red.superseded, red.earlier)
     reason, named = why
     if reason:
         reason += suffix  # `; failed again on a re-run (...)` or `; its re-run was not usable`, or nothing
@@ -2766,7 +2919,7 @@ def _undiscriminating(
     """Decision 7: a corrected test must still fail against the red commit's code. Returns the reason it does not, or a
     hold when the `test-at-red` run could not decide (it ran no test or wrote no report, L4-IMP-060)."""
     assert red.manifest is not None
-    ids = sorted(i for i in red.new_ids if _test_file(wb, i) in unfreeze.paths)
+    ids = sorted(i for i in red.required if _test_file(wb, i) in unfreeze.paths)
     if not ids:
         return "", None
     at_red = fails_at_red(wb, red.manifest.red_sha, ids, real=real)
@@ -2877,6 +3030,7 @@ def _unfreeze_parts(wb: Workbench, task: Task, manifest: FreezeManifest) -> tupl
             manifest,
             delegate_unfreeze=switch,
             fix_task=read_fix_marker(wb.ref.path) is not None,
+            fix_unit=wb.event_context.get("fix_unit") or None,  # a record of the parent's Q-001 is no fix unit's
         )
     named = named_task_text(wb, task)
     if named is None:

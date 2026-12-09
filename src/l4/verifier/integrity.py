@@ -24,7 +24,9 @@ from l4.config.schema import L4Config
 from l4.evidence.diffcov import CODE_SUFFIXES
 from l4.gates.junit import fold_subtest_id
 from l4.implementer.gateconfig import GateConfig, Kind, allowed_kinds
+from l4.implementer.named_tests import test_id as qualified_id
 from l4.implementer.opened import check_opened, new_patches, unit_modules
+from l4.implementer.own_red import qualified
 from l4.implementer.repaircheck import check_repair_files
 from l4.implementer.repaircheck import reason as repair_reason
 from l4.implementer.tamper import Tampered, compare, facts_of, moved, names_test_id
@@ -227,13 +229,58 @@ def _last_by_people(commits_: list[list[str]]) -> bool:
 
 
 def _superseded(ctx: IntegrityContext) -> list[str]:
-    """The test ids (`classname::name`) of every `tests.superseded` event: stale tests a reopened task's red step
-    replaced (L4-OPS-015). The harness writes them from the base report's traces; an agent cannot add one."""
+    """The test ids (`classname::name`) of every `tests.superseded` event but a person's answer's and a removal's:
+    stale tests a reopened task's red step replaced (L4-OPS-015). The harness writes them from the base report's
+    traces; an agent cannot add one. A record of reason `answer` is not here: it exempts a test only for one red commit
+    (`_answer_records`, L4-VER-032), and no comparison with the base. A record of reason `removed` is not here either:
+    it names one test, matched by its qualified name (`_removed`)."""
+    return _recorded_ids(ctx, lambda reason: reason not in ("answer", "removed"))
+
+
+def _recorded_ids(ctx: IntegrityContext, wanted: Callable[[object], bool]) -> list[str]:
     found: list[str] = []
     for e in ctx.events:
-        if e.type == "tests.superseded" and isinstance(e.data.get("tests"), list):
+        if e.type == "tests.superseded" and wanted(e.data.get("reason")) and isinstance(e.data.get("tests"), list):
             found += [fold_subtest_id(t) for t in e.data["tests"] if isinstance(t, str)]
     return found
+
+
+def _removed(ctx: IntegrityContext) -> set[str]:
+    """The qualified names `module[.Class]::function` of the tests of every `tests.superseded{reason: "removed"}` record
+    (an earlier red test that a person removed, L4-IMP-124). `names_test_id` would let `TestA::test_foo` excuse a base
+    `TestB.test_foo`, so these are compared as whole qualified names."""
+    return {q for i in _recorded_ids(ctx, lambda reason: reason == "removed") if (q := qualified(i)) is not None}
+
+
+@dataclass(frozen=True)
+class AnswerRecord:
+    """A test of a `tests.superseded{reason: "answer"}` record: `id` as recorded (folded), `name` its qualified name
+    `module[.Class]::function`, `question` the person's answer's, `base` the first parent of the red commit it
+    exempts."""
+
+    id: str
+    name: str
+    question: str
+    base: str
+
+
+def _answer_records(ctx: IntegrityContext) -> list[AnswerRecord]:
+    """The tests that a person's answer let a red step correct in place (L4-IMP-123), one entry per recorded id."""
+    found: list[AnswerRecord] = []
+    for e in ctx.events:
+        if e.type == "tests.superseded" and e.data.get("reason") == "answer" and isinstance(e.data.get("tests"), list):
+            for t in e.data["tests"]:
+                if isinstance(t, str) and (name := qualified(t)) is not None:
+                    found.append(
+                        AnswerRecord(fold_subtest_id(t), name, str(e.data.get("question") or "an answer"),
+                                     str(e.data.get("base") or ""))
+                    )  # fmt: skip
+    return found
+
+
+def _answer_edits(ctx: IntegrityContext) -> dict[str, str]:
+    """test id -> the question of the answer, for every test a `tests.superseded{reason: "answer"}` record lists."""
+    return {r.id: r.question for r in _answer_records(ctx)}
 
 
 def _named_by_task(ctx: IntegrityContext) -> dict[str, str]:
@@ -366,12 +413,16 @@ def check_tests(ctx: IntegrityContext) -> Outcome:
             else:
                 skipped.append(f"{path}::{name}")
     recorded = _superseded(ctx)
+    removed = _removed(ctx)
     named = _named_by_task(ctx)
     by_sha = {c.sha: c for c in commits(ctx)}
     moved_away = moved(gone, added)
     changes, deletions = [], []
     for t in found:
         if (t.path, t.name) in moved_away or _skip_hidden(skipped, t.path, t.name):
+            continue
+        if qualified_id(t.path, t.name) in removed:
+            replaced.append(f"{t.path}::{t.name}")
             continue
         if hit := next((i for i in recorded if names_test_id(i, t.path, t.name)), None):
             if hit in named:
@@ -391,7 +442,8 @@ def check_tests(ctx: IntegrityContext) -> Outcome:
             deletions.append(f"{t.path}::{t.name}")
         else:
             changes.append(f"{t.path}::{t.name} ({t.why})")
-    later = _later_red_changes(ctx)
+    used: dict[str, set[str]] = {}
+    later = _later_red_changes(ctx, used)
     findings = []
     if deletions:
         findings.append(_blocker("a pre-existing test was deleted", _listed(deletions)))
@@ -410,18 +462,24 @@ def check_tests(ctx: IntegrityContext) -> Outcome:
         extra += f"; superseded by a changed criterion, not deleted: {_listed(replaced)}"
     if in_place:
         extra += f"; changed in place, named by the task text: {_listed(in_place)}"
+    for question, ids in sorted(used.items()):
+        extra += f"; changed in place, allowed by a person's answer ({question}): {', '.join(sorted(ids))}"
     return Outcome(
         findings, f"{len(files)} test file(s) compared with the base{extra}", human_tests=human, allowed_tests=allowed
     )
 
 
-def _later_red_changes(ctx: IntegrityContext) -> list[str]:
+def _later_red_changes(ctx: IntegrityContext, used: dict[str, set[str]] | None = None) -> list[str]:
     """L4-VER-032: a test that exists at a red commit's parent and not at the base, that the commit changed, bound again
-    or deleted (the base's own tests are judged by the comparison above)."""
+    or deleted (the base's own tests are judged by the comparison above). A test that a `tests.superseded` record names
+    is exempt; one of reason `answer` only for the red commit whose first parent is the record's `base`, matched by its
+    qualified name (`names_test_id` ignores the class). `used`: question -> the recorded ids that exempted a change."""
     tdd = ctx.cfg.tdd
     steps = {c.sha: c for c in commits(ctx) if c.tdd in ("red", "already-satisfied")}
     infra = {(unit, t.key) for unit, t in ctx.tasks if _human_tag(ctx, unit, t.title, "test-infra")}
     recorded = _superseded(ctx)
+    removed = _removed(ctx)
+    answered = _answer_records(ctx)
     hits: list[str] = []
     for record in commit_records(ctx.git, "--reverse", f"{ctx.base_sha}..{ctx.head_sha}"):
         commit = steps.get(record[SHA])
@@ -452,11 +510,18 @@ def _later_red_changes(ctx: IntegrityContext) -> list[str]:
                     if f.test and not (n in was and was[n].test)
                 }
         away = moved(gone, added)
-        hits += [
-            f"{t.path}::{t.name} (task {commit.task}, red commit {commit.sha[:10]}: {t.why})"
-            for t in found
-            if (t.path, t.name) not in away and not any(names_test_id(i, t.path, t.name) for i in recorded)
-        ]
+        mine = {r.name: r for r in answered if r.base == commit.parent}
+        for t in found:
+            if (
+                (t.path, t.name) in away or qualified_id(t.path, t.name) in removed
+                or any(names_test_id(i, t.path, t.name) for i in recorded)
+            ):  # fmt: skip
+                continue
+            if (hit := mine.get(qualified_id(t.path, t.name))) is not None and t.kind == "changed":
+                if used is not None:
+                    used.setdefault(hit.question, set()).add(hit.id)
+                continue
+            hits.append(f"{t.path}::{t.name} (task {commit.task}, red commit {commit.sha[:10]}: {t.why})")
     return hits
 
 

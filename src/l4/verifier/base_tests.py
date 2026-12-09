@@ -44,6 +44,7 @@ from l4.verifier.integrity import (
     IntegrityContext,
     Outcome,
     _allowance,
+    _answer_edits,
     _blob,
     _blocker,
     _by_people,
@@ -150,7 +151,11 @@ def _recorded(ctx: IntegrityContext) -> tuple[set[str], set[str]]:
     exact: set[str] = set()
     bases: set[str] = set()
     for e in ctx.events:
-        if e.type != "tests.superseded" or not isinstance(e.data.get("tests"), list):
+        if (
+            e.type != "tests.superseded"
+            or e.data.get("reason") == "answer"
+            or not isinstance(e.data.get("tests"), list)
+        ):
             continue
         python = e.data.get("language") in (None, "python")
         for recorded in e.data["tests"]:
@@ -167,6 +172,7 @@ def split_allowed(ctx: IntegrityContext, candidates: Sequence[str]) -> tuple[lis
     person's commit; the line names every commit that changed it."""
     exact, bases = _recorded(ctx)
     task_named = _named_by_task(ctx)
+    answered = _answer_edits(ctx)
     unfrozen: dict[str, str] = {}
     for e in ctx.events:
         if e.type == "task.unfrozen":
@@ -179,7 +185,9 @@ def split_allowed(ctx: IntegrityContext, candidates: Sequence[str]) -> tuple[lis
     for test_id in candidates:
         file = _file_of(ctx, test_id)
         folded = test_id.split("[", 1)[0] if _folds(test_id) else test_id
-        if test_id in exact or folded in bases:
+        if question := answered.get(test_id) or answered.get(folded):  # a person's answer let red correct it
+            allowed.append(f"{test_id} (changed in place, a person's answer allowed it, {question})")
+        elif test_id in exact or folded in bases:
             by_text = task_named.get(test_id) or task_named.get(folded)
             allowed.append(
                 f"{test_id} (named by the task text, {by_text})"

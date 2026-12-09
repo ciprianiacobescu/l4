@@ -37,6 +37,7 @@ from typing import Any
 from l4.agents.base import PermissionPolicy, RunRequest
 from l4.agents.factory import Factory, RoleUnavailable, Selected
 from l4.agents.opencode import mask_instruction_files
+from l4.agents.opencode_v2 import mask_env_files
 from l4.clarifier.actor import answer_actor
 from l4.clarifier.clarifier import commit_questions
 from l4.clarifier.ports import QuestionView
@@ -79,6 +80,7 @@ from l4.implementer.unfreeze import NOTE_PREFIX
 from l4.implementer.unit_context import prompt_inputs
 from l4.implementer.workbench import Workbench, make_workbench
 from l4.llm.agent_judge import AgentJudge, Msg, StructuredResult, strip_suffix
+from l4.provision.catalog import profile_cli
 from l4.sandbox.env import build_agent_env
 from l4.services import HookContext
 from l4.specs.questions import (
@@ -104,6 +106,7 @@ from l4.specs.questions_cli import (
 )
 from l4.state.fold import fold, question_key
 from l4.state.ledger import LedgerEvent, ledger_path, read_ledger
+from l4.vcs.git import Git
 from l4.vcs.trailers import CommitTrailers
 from l4.verifier.evidence import read_verdict
 from l4.verifier.verdicts import hold_kind
@@ -119,6 +122,25 @@ ESCALATED_CHARS = 300  # the `Escalated by:` line: the reason, redacted, at most
 MAX_VERIFICATION_BYTES = 400_000
 # the adapters whose agent may load an instruction file from the directory of a file it reads (L4-DLG-016, D4)
 MASKED_TREE_ADAPTERS = ("opencode", "copilot-cli")
+
+
+def tree_masks(profile: Profile) -> tuple[bool, bool]:
+    """What the delegate's detached checkout loses for this profile: `(instruction files, environment files)`. An
+    adapter of `MASKED_TREE_ADAPTERS` loses its nested instruction files and links (L4-DLG-016); an `opencode` profile
+    of `cli_major: 2` also loses every `*.env` and `*.env.*` file, because the `read` denials of those names do not
+    stop its `grep` or `glob` (L4-DLG-030). A v1 opencode and a Copilot delegate keep their environment files."""
+    if profile.adapter == "opencode" and profile_cli(profile)[0] == "opencode2":
+        return True, True
+    return profile.adapter in MASKED_TREE_ADAPTERS, False
+
+
+def _drop_worktree(git: Git, tree: Path) -> None:
+    """Remove a detached worktree of the pass and forget it (a failed mask leaves none behind)."""
+    git.run("worktree", "remove", "--force", str(tree), check=False)
+    shutil.rmtree(tree, ignore_errors=True)
+    git.run("worktree", "prune", check=False)
+
+
 CHORE_NOTE = f"{NOTE_PREFIX} this is a fix task."  # the first sentence of `chore_question_note`
 
 
@@ -197,6 +219,7 @@ class _Pass:
         self.logs: list[tuple[Path, Path]] = []
         self.tree: Path | None = None
         self.masked_tree: Path | None = None  # an masked-tree delegate's worktree (see `_detached`)
+        self.env_masked_tree: Path | None = None  # a v2 delegate's: also without environment files (L4-DLG-030)
         self.head = ""
         self.heads: dict[str, HeadTree] = {}
         self.calls = 0  # questions asked (a batch adds its size): `max_questions_per_run` bounds them
@@ -289,7 +312,7 @@ class _Pass:
         )
 
     def _cleanup(self) -> None:
-        trees = [tree for tree in (self.tree, self.masked_tree) if tree is not None]
+        trees = [tree for tree in (self.tree, self.masked_tree, self.env_masked_tree) if tree is not None]
         for tree in trees:
             self.s.git.run("worktree", "remove", "--force", str(tree), check=False)
             shutil.rmtree(tree, ignore_errors=True)
@@ -745,7 +768,17 @@ class _Pass:
         s = self.s
         self.adapter_calls += 1
         wb = self._bench(selected)
-        tree = self._detached(masked=True) if selected.profile.adapter in MASKED_TREE_ADAPTERS else self._detached()
+        masked, env_masked = tree_masks(selected.profile)
+        if env_masked:
+            try:
+                tree = self._detached(masked=True, env_masked=True)
+            except OSError as exc:  # a file that cannot be removed: no call starts, and the attempt counts (L4-DLG-030)
+                log.warning("%s: the delegate's checkout could not be masked: %s", key, type(exc).__name__)
+                return _Reply("error", detail=type(exc).__name__)
+        elif masked:
+            tree = self._detached(masked=True)
+        else:
+            tree = self._detached()
         judge = AgentJudge(
             selected.impl, self._requests(wb, selected, tree, batch), events=s.ledger, role="delegate",
             profile=selected.profile_name, reading=True,
@@ -798,22 +831,32 @@ class _Pass:
         self.benches.append(wb)
         return wb
 
-    def _detached(self, *, masked: bool = False) -> Path:
-        """A detached worktree of the pushed head, in the unit's private cache, removed after the pass. `masked`: an
-        delegate's of `MASKED_TREE_ADAPTERS`, from which the nested instruction files are removed (L4-DLG-016); the git
-        tree, which the claims resolve against, is untouched, and the worktrees of the other adapters are never
-        masked."""
-        if (self.masked_tree if masked else self.tree) is None:
-            base = self.benches[-1].unit_cache / ("delegate-tree-masked" if masked else "delegate-tree")
+    def _detached(self, *, masked: bool = False, env_masked: bool = False) -> Path:
+        """A detached worktree of the pushed head, in the unit's private cache, removed after the pass. `masked`: a
+        delegate's of `MASKED_TREE_ADAPTERS`, from which the nested instruction files are removed (L4-DLG-016);
+        `env_masked` (a `cli_major: 2` opencode delegate): those and every `*.env` and `*.env.*` file too (L4-DLG-030).
+        The git tree, which the claims resolve against, is untouched, and the worktrees of the other adapters are never
+        masked. Each kind is a tree of its own, so a v1 delegate and a v2 one in one pass do not share a checkout; a
+        mask that raises removes its worktree and caches nothing, and `_call` gets the exception: no call starts."""
+        attr = "env_masked_tree" if env_masked else "masked_tree" if masked else "tree"
+        if getattr(self, attr) is None:
+            name = {"env_masked_tree": "delegate-tree-masked-env", "masked_tree": "delegate-tree-masked"}.get(
+                attr, "delegate-tree"
+            )
+            base = self.benches[-1].unit_cache / name
             shutil.rmtree(base, ignore_errors=True)
             self.s.git.run("worktree", "prune", check=False)  # a pass killed mid-call left it registered (review F12)
             self.s.git.run("worktree", "add", "--detach", "--quiet", str(base), self.head)
-            if masked:
-                mask_instruction_files(base)
-                self.masked_tree = base
-            else:
-                self.tree = base
-        found = self.masked_tree if masked else self.tree
+            try:
+                if masked or env_masked:
+                    mask_instruction_files(base)
+                if env_masked:
+                    mask_env_files(base)
+            except BaseException:
+                _drop_worktree(self.s.git, base)
+                raise
+            setattr(self, attr, base)
+        found = getattr(self, attr)
         assert found is not None
         return found
 

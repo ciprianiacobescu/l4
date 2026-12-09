@@ -142,6 +142,11 @@ def _meta(reply: ClarifierReply, decision: RoutingDecision) -> str:
     return f"confidence: {reply.answer.confidence} · kind: {reply.answer.kind} (S1 p={p})"
 
 
+# (run id, unit directory, question, kind, detail) of the file problems already logged: `reenter` runs at the start of a
+# run and before each selection (L4-QMD-012), and says each problem once per run, whichever `Clarifier` asks
+_WARNED: set[tuple[str, str, str, str, str]] = set()
+
+
 class Clarifier:
     def __init__(self, unit_dir: Path, ledger: LedgerWriter) -> None:
         self.unit_dir = unit_dir
@@ -184,7 +189,11 @@ class Clarifier:
             if qid not in drafted or drafted[qid] != digest:
                 self.ledger.append("question.unsubmitted_answer", id=qid, answer_sha256=digest)
         for issue in file.issues:
-            if issue.kind != "unsubmitted_answer":
+            key = (self.ledger.run_id, str(self.unit_dir), issue.question_id, issue.kind, issue.detail)
+            if (
+                issue.kind != "unsubmitted_answer" and key not in _WARNED
+            ):  # once per run: the loop asks before each task
+                _WARNED.add(key)
                 log.warning("%s: %s %s", issue.question_id, issue.kind.replace("_", " "), issue.detail)
         refreshed = file.refresh_index() if refresh_index else file
         changed = refreshed.data != file.data

@@ -39,7 +39,7 @@ import math
 import sys
 import tempfile
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -91,7 +91,15 @@ from l4.provision.readiness import platform_of, provider_steps, steps_for
 from l4.sandbox.env import gate_ci_env, refused_ci_env
 from l4.sandbox.select import sandbox_refusal
 from l4.services import H_PUSHED, ForgeHook, HookContext, Hooks, MirrorHook, Services, build_services
-from l4.specs.base import Framework, OpenSpecUnavailable, SpecProvider, UnitRef, UnknownUnit, ValidationReport
+from l4.specs.base import (
+    Framework,
+    OpenSpecUnavailable,
+    SpecError,
+    SpecProvider,
+    UnitRef,
+    UnknownUnit,
+    ValidationReport,
+)
 from l4.specs.criteria import base_criteria, replaced_requirements
 from l4.specs.detect import require_framework
 from l4.specs.harness_merge import follow_up_feedback_rel, harness_resolvers
@@ -137,7 +145,7 @@ from l4.vcs.secretscan import SecretInPush, outgoing_secrets
 from l4.vcs.trailers import CommitTrailers
 from l4.vcs.worktree import WorktreeManager
 from l4.verifier.basemerge import excludes_file
-from l4.verifier.fixloop import without_fix_units
+from l4.verifier.fixloop import family_of, record_fix_answers, without_fix_units
 from l4.verifier.notes import verdict_section
 from l4.verifier.selection import independence_keeper
 from l4.verifier.verdicts import legacy_round, verdict_status
@@ -440,7 +448,58 @@ class Orchestrator:
         )  # fmt: skip
 
     def _record_merged(self, remote_head: str, commits: int, paths: tuple[str, ...]) -> None:
-        self.services.ledger.append("push.merged", remote=remote_head, commits=commits, paths=list(paths)[:50])
+        """The merge callback: `push.merged`, then the answers the merge brought are recorded (L4-QMD-012). A ledger
+        that takes no more events (the final push of `close()`) gets neither line and the merge goes on: the next run's
+        start records the answer."""
+        try:
+            self.services.ledger.append("push.merged", remote=remote_head, commits=commits, paths=list(paths)[:50])
+            self._record_answers(paths)
+        except LedgerClosed:
+            log.info(
+                "%s: the run's ledger is closed; the merged answers are recorded by the next run", self.services.ref.id
+            )
+
+    def _record_answers(self, paths: Collection[str] | None = None) -> bool:
+        """L4-QMD-012: the rule of the run's start (`Clarifier.reenter`; for a fix unit `record_fix_answers`) applied
+        again, so that a run records an answer before it acts on it. `paths` are the paths a merge changed: the unit's
+        `questions.md` is read when it is among them (or when no path is known), and the `questions.md` of each fix unit
+        that is among them with its own function. Only ledger lines are written (no commit, no index refresh, no mirror
+        call). A `questions.md` that cannot be loaded records nothing and is noted as `guard.violation`; the selection
+        that follows reads the file as it did and raises the same error. True when an answer or an override was
+        recorded."""
+        s = self.services
+        root = s.worktree.resolve()
+        unit_rel = s.ref.path.resolve().relative_to(root).as_posix()
+        wrote = False
+
+        def guarded(rel: str, record: Callable[[], bool]) -> bool:
+            try:
+                return record()
+            except SpecError as exc:
+                reason = str(exc).replace(str(root) + "/", "").replace(str(s.worktree) + "/", "")[:300]
+                key = (rel, "questions file", reason)
+                seen = any(  # once per run: the callback and the next selection meet the same file
+                    e.type == "guard.violation" and e.run_id == s.app.run_id
+                    and (e.data.get("path"), e.data.get("rule"), e.data.get("reason")) == key
+                    for e in read_ledger(s.ref.path).events
+                )  # fmt: skip
+                if not seen:
+                    s.ledger.append("guard.violation", path=rel, rule="questions file", action="ignored", reason=reason)
+                return False
+
+        def own() -> bool:
+            reentry = self._clarifier.reenter((), refresh_index=False)
+            return bool(reentry.answered or reentry.overrides)
+
+        own_rel = f"{unit_rel}/{QUESTIONS_FILENAME}"
+        if not paths or own_rel in paths:
+            wrote = guarded(own_rel, own)
+        if paths and any(p != own_rel and p.rpartition("/")[2] == QUESTIONS_FILENAME for p in paths):
+            for fix in family_of(self._ctx).units()[1:]:
+                fix_rel = f"{fix.path.resolve().relative_to(root).as_posix()}/{QUESTIONS_FILENAME}"
+                if fix_rel in paths:
+                    wrote = guarded(fix_rel, lambda fix=fix: record_fix_answers(s, fix)) or wrote
+        return wrote
 
     def _scan_outgoing(self) -> None:
         """HB-4 (L4-SEC-007): before every push, the commits the forge does not have yet are read for secrets with the
@@ -1183,6 +1242,8 @@ class Orchestrator:
         carries: dict[str, NearPass] = {}  # task -> the near pass a limit cut short, for its next profile (L4-IMP-100)
         while True:
             self._close_parents(wb)
+            if self._record_answers():  # L4-QMD-012: an answer is recorded before the selection acts on it
+                self.answers_recorded()
             tasks = self.services.provider.tasks(self.services.ref)
             file = self._questions()
             open_ids = open_blocking_questions(file, tasks)
