@@ -40,7 +40,7 @@ from l4.implementer.tasks import (
 from l4.implementer.tdd import BaselineFailed, PlantedLink, RoleLimit
 from l4.implementer.workbench import PreviousAttempt, Workbench, clip_subject, make_workbench
 from l4.sandbox.caches import mount_caches
-from l4.services import HookContext
+from l4.services import HookContext, Services
 from l4.specs.base import (
     Criterion,
     FixUnitCapable,
@@ -307,11 +307,11 @@ def _halt(ctx: HookContext, reason: str, **event: object) -> FixOutcome:
     return FixOutcome("halt", reason=reason)
 
 
-def _reenter(ctx: HookContext, fix: UnitRef) -> bool:
+def record_fix_answers(services: Services, fix: UnitRef) -> bool:
     """The human's answers in the fix unit's `questions.md` become `question.answered{by, fix_unit}` events, once per
-    answer text. The parent's `Clarifier.reenter` reads the ledger of the directory it is given, and a fix unit has
-    none, so the record is looked up in the parent's ledger by `fix_unit`."""
-    s = ctx.services
+    answer text (L4-QMD-012). The parent's `Clarifier.reenter` reads the ledger of the directory it is given, and a fix
+    unit has none, so the record is looked up in the parent's ledger by `fix_unit`. True when a line was written."""
+    s = services
     file = QuestionsFile.load(fix.path / QUESTIONS_FILENAME)
     if file is None:
         return False
@@ -335,6 +335,12 @@ def _reenter(ctx: HookContext, fix: UnitRef) -> bool:
             )  # fmt: skip
             new = True
     return new
+
+
+def _reenter(ctx: HookContext, fix: UnitRef) -> bool:
+    """Before each selection of the fix loop: the rule of `record_fix_answers`, which the orchestrator also applies
+    after a merge of answer commits."""
+    return record_fix_answers(ctx.services, fix)
 
 
 def _section(ctx: HookContext, fix: UnitRef, ids: Sequence[str]) -> str | None:

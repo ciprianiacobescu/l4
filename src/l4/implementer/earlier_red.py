@@ -15,6 +15,7 @@ all of these hold (each is a refusal otherwise: the criterion goes on to the zer
 4. since the red commit the test's file only gained lines (committed by later tasks or appended by this step).
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,8 @@ from l4.implementer.discrimination import PROOF_RED_ASSERTION, PROOF_ZERO_VALUE
 from l4.implementer.guards import appended_only
 from l4.implementer.workbench import Workbench
 from l4.specs.criteria import trace_ids
-from l4.state.ledger import read_ledger
+from l4.state.ledger import LedgerEvent, read_ledger
+from l4.vcs.git import Git
 
 VIA = "earlier_red"
 _FAILED_PROOFS = (PROOF_RED_ASSERTION, PROOF_ZERO_VALUE)
@@ -100,10 +102,28 @@ def _only_appended_since(wb: Workbench, sha: str, path: str) -> bool:
     return appended_only(before.stdout, target.read_text(encoding="utf-8", errors="replace"))
 
 
-def _ancestor(wb: Workbench, commit: Any) -> bool:
+def is_ancestor(git: Git, commit: Any) -> bool:
+    """Whether `commit` is a commit of the current branch: the one ancestry rule of an earlier red step, read here and
+    by `own_red.window` (a rebase or a restart that rewrote the commit voids it)."""
     return isinstance(commit, str) and bool(commit) and (
-        wb.git.run("merge-base", "--is-ancestor", commit, "HEAD", check=False).returncode == 0
+        git.run("merge-base", "--is-ancestor", commit, "HEAD", check=False).returncode == 0
     )  # fmt: skip
+
+
+def red_committed_sha(events: Sequence[LedgerEvent], task: Any, base: Any) -> str | None:
+    """The `sha` of the first `task.red_committed` of `events` (the events after a `task.red_ok`, of one context) with
+    that task and base: the red commit that the step names after its commit exists."""
+    return next(
+        (
+            e.data.get("sha") for e in events
+            if e.type == "task.red_committed" and e.data.get("task") == task and e.data.get("base") == base
+        ),
+        None,
+    )  # fmt: skip
+
+
+def _ancestor(wb: Workbench, commit: Any) -> bool:
+    return is_ancestor(wb.git, commit)
 
 
 def _evidence(wb: Workbench) -> dict[tuple[str, str], _Evidence]:
@@ -123,13 +143,7 @@ def _evidence(wb: Workbench) -> dict[tuple[str, str], _Evidence]:
         if event.type != "task.red_ok" or event.data.get("tdd") == "already-satisfied":
             continue
         task, base = event.data.get("task"), event.data.get("base")
-        sha = next(
-            (
-                e.data.get("sha") for e in events[order + 1 :]
-                if e.type == "task.red_committed" and e.data.get("task") == task and e.data.get("base") == base
-            ),
-            None,
-        )  # fmt: skip
+        sha = red_committed_sha(events[order + 1 :], task, base)
         if not isinstance(sha, str) or not sha or not isinstance(task, str):
             continue
         key = (str(base), sha)

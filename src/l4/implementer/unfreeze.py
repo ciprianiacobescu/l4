@@ -229,33 +229,54 @@ def delegate_records(events: Sequence[LedgerEvent]) -> dict[tuple[str, str], tup
     return found
 
 
-def unfrozen(
+class AnyContext:
+    """`fix_unit` left out: a record counts whatever fix unit it carries (a caller that is not context-aware)."""
+
+
+ANY_CONTEXT = AnyContext()
+
+
+def in_context(events: Sequence[LedgerEvent], fix_unit: "str | None | AnyContext") -> Sequence[LedgerEvent]:
+    """The events of one context: the unit's own (`fix_unit` None, events without a `fix_unit`) or a fix unit's. The
+    events of a fix unit's questions are in its parent's ledger under `fix_unit`, so a record is matched by the
+    question's full key, not the id alone (SCN-IMP-677)."""
+    if isinstance(fix_unit, AnyContext):
+        return events
+    return [e for e in events if (e.data.get("fix_unit") or None) == fix_unit]
+
+
+@dataclass(frozen=True)
+class Eligible:
+    """A question that passed the checks before a file is looked at (`eligible_answers`). `by`: `human` or `agent` for
+    a record of a person or of an agent that acts for one; `delegate` for the delegate's accepted suggestion alone
+    (`profile` and `model` are its record's)."""
+
+    question: Question
+    digest: str
+    answer: str
+    by: str
+    profile: str | None = None
+    model: str | None = None
+
+
+def eligible_answers(
     questions: Sequence[Question],
     events: Sequence[LedgerEvent],
     scope: Collection[str],
-    manifest: FreezeManifest,
     *,
     delegate_unfreeze: bool = False,
-    fix_task: bool = False,
-) -> Unfreeze:
-    """The test files of `manifest` that the answers of `questions` unfreeze for a task whose own key and ancestors are
-    `scope`. A question counts when its Status is `answered` or `accepted` by a human, the ledger recorded an answer
-    with the digest of the text as it is now, its kind is not `verdict` and it blocks the task. The text must name the
-    file; a test or a support file it names opens, so does a pre-existing tracked test file of the manifest (one red
-    did not touch, which the task may have to change), an ignore file stays frozen (`kept`). An `accepted` answer is the
-    clarifier's suggestion, so the question itself (title, Context, Options) must name the file too; a human's own
-    answer may name any test or support file.
-
-    `delegate_unfreeze` (`delegate.unfreeze` of the base branch, L4-DLG-014): an `accepted` suggestion that the ledger
-    says the delegate accepted (`question.answered{by: delegate}` with the digest of the text as it is now) counts like
-    a person's, with the rules of an accepted suggestion and the reason `delegate_answer`. A delegate's own text never
-    unfreezes anything. A grant the delegate's accept alone makes opens test files only (a `support` file of the
-    manifest stays frozen, `kept`) and nothing in a fix task (`fix_task`, L4-DLG-014, L4-DLG-025): the reply-time
-    check is not the only one."""
+    fix_unit: "str | None | AnyContext" = ANY_CONTEXT,
+) -> list[Eligible]:
+    """The questions whose answer may open a frozen file, before any file is looked at: the rule of `unfrozen`
+    (L4-IMP-015) that green and red (L4-IMP-123) share. The Status is `answered` or `accepted` by a human, the kind is
+    not `verdict` or `harness`, the question blocks the task or an ancestor (`scope`), and the ledger recorded the text
+    as it is now: `question.answered{by: human | agent}` with its digest, or, with `delegate_unfreeze`, the delegate's
+    accept of a suggestion. A record counts when its `fix_unit` is `fix_unit` (None: the unit's own); left out, any
+    record does."""
+    events = in_context(events, fix_unit)
     digests = recorded_digests(events, PERSON_OR_AGENT)
     by_delegate = delegate_records(events) if delegate_unfreeze else {}
-    grants: list[Grant] = []
-    kept: list[tuple[str, str]] = []
+    found: list[Eligible] = []
     for question in questions:
         if question.status not in _HUMAN_STATUSES or answered_by(question) != "human":
             continue
@@ -268,14 +289,64 @@ def unfrozen(
         if digest is None or answer is None:
             continue
         who = by_delegate.get((question.id, digest)) if question.status is QuestionStatus.ACCEPTED else None
-        if digest not in digests.get(question.id, set()) and who is None:
-            continue
-        named = [path for path in sorted(manifest.files) if names_path(answer, path)]
+        if digest in digests.get(question.id, set()):
+            found.append(Eligible(question, digest, answer, by_whom(events, question.id, digest)))
+        elif who is not None:  # the delegate's accept alone (D15)
+            found.append(Eligible(question, digest, answer, "delegate", *who))
+    return found
+
+
+def narrow_named(question: Question, paths: list[str], kept: list[tuple[str, str]]) -> list[str]:
+    """`paths` that an answer to `question` may open, in order: an `accepted` suggestion is the clarifier's text, so it
+    may not widen what was asked (the question itself names the path too), and at most `MAX_PATHS_PER_QUESTION` open.
+    What drops out is added to `kept` with its reason."""
+    paths = list(paths)
+    if question.status is QuestionStatus.ACCEPTED:
+        asked = "\n".join((question.title, unescape_text(question.context_text), unescape_text(question.options_text)))
+        for path in [p for p in paths if not names_path(asked, p)]:
+            paths.remove(path)
+            kept.append((path, f"an accepted suggestion names it, the question {question.id} does not"))
+    kept.extend(
+        (p, f"more than {MAX_PATHS_PER_QUESTION} paths named by {question.id}") for p in paths[MAX_PATHS_PER_QUESTION:]
+    )
+    return paths[:MAX_PATHS_PER_QUESTION]
+
+
+def unfrozen(
+    questions: Sequence[Question],
+    events: Sequence[LedgerEvent],
+    scope: Collection[str],
+    manifest: FreezeManifest,
+    *,
+    delegate_unfreeze: bool = False,
+    fix_task: bool = False,
+    fix_unit: "str | None | AnyContext" = ANY_CONTEXT,
+) -> Unfreeze:
+    """The test files of `manifest` that the answers of `questions` unfreeze for a task whose own key and ancestors are
+    `scope`. A question counts when `eligible_answers` says so (Status `answered` or `accepted` by a human, the ledger
+    recorded an answer with the digest of the text as it is now, its kind is not `verdict` and it blocks the task). The
+    text must name the file; a test or a support file it names opens, so does a pre-existing tracked test file of the
+    manifest (one red did not touch, which the task may have to change), an ignore file stays frozen (`kept`). An
+    `accepted` answer is the clarifier's suggestion, so the question itself (title, Context, Options) must name the file
+    too; a human's own answer may name any test or support file. `fix_unit`: the context of the task (None: the unit's
+    own); a record of another context does not count (SCN-IMP-677).
+
+    `delegate_unfreeze` (`delegate.unfreeze` of the base branch, L4-DLG-014): an `accepted` suggestion that the ledger
+    says the delegate accepted (`question.answered{by: delegate}` with the digest of the text as it is now) counts like
+    a person's, with the rules of an accepted suggestion and the reason `delegate_answer`. A delegate's own text never
+    unfreezes anything. A grant the delegate's accept alone makes opens test files only (a `support` file of the
+    manifest stays frozen, `kept`) and nothing in a fix task (`fix_task`, L4-DLG-014, L4-DLG-025): the reply-time
+    check is not the only one."""
+    grants: list[Grant] = []
+    kept: list[tuple[str, str]] = []
+    for entry in eligible_answers(questions, events, scope, delegate_unfreeze=delegate_unfreeze, fix_unit=fix_unit):
+        question, delegated = entry.question, entry.by == "delegate"
+        named = [path for path in sorted(manifest.files) if names_path(entry.answer, path)]
         tests = [p for p in named if not _is_ignore_file(p)]  # a test or a support file: the person decides
         # a tracked test file that red did not touch (never a red test: those are in `manifest.files`)
-        tests += [p for p in manifest.preexisting if p not in manifest.files and names_path(answer, p)]
+        tests += [p for p in manifest.preexisting if p not in manifest.files and names_path(entry.answer, p)]
         kept.extend((p, "an ignore file") for p in named if _is_ignore_file(p))
-        if who is not None and digest not in digests.get(question.id, set()):  # the delegate's accept alone (D15)
+        if delegated:  # the delegate's accept alone (D15)
             for path in [
                 p for p in tests if (frozen := manifest.files.get(p)) is not None and frozen.kind == "support"
             ]:
@@ -284,32 +355,19 @@ def unfrozen(
             if fix_task:
                 kept.extend((p, "a fix task: a delegate's answer opens nothing in it") for p in tests)
                 tests = []
-        if question.status is QuestionStatus.ACCEPTED:  # the clarifier's text: it may not widen what was asked
-            asked = "\n".join(
-                (question.title, unescape_text(question.context_text), unescape_text(question.options_text))
-            )
-            for path in [p for p in tests if not names_path(asked, p)]:
-                tests.remove(path)
-                kept.append((path, f"an accepted suggestion names it, the question {question.id} does not"))
-        for path in tests[MAX_PATHS_PER_QUESTION:]:
-            kept.append((path, f"more than {MAX_PATHS_PER_QUESTION} paths named by {question.id}"))
-        if tests and digest in digests.get(question.id, set()):
-            grants.append(
-                Grant(
-                    question.id, digest, tuple(tests[:MAX_PATHS_PER_QUESTION]), by=by_whom(events, question.id, digest)
-                )
-            )
-        elif tests and who is not None:
-            profile, model = who
+        opened = narrow_named(question, tests, kept)
+        if opened and not delegated:
+            grants.append(Grant(question.id, entry.digest, tuple(opened), by=entry.by))
+        elif opened:
             grants.append(
                 Grant(
                     question.id,
-                    digest,
-                    tuple(tests[:MAX_PATHS_PER_QUESTION]),
+                    entry.digest,
+                    tuple(opened),
                     reason="delegate_answer",
                     by="delegate",
-                    profile=profile,
-                    model=model,
+                    profile=entry.profile,
+                    model=entry.model,
                 )  # fmt: skip
             )
     return Unfreeze(tuple(grants), tuple(kept))

@@ -340,9 +340,12 @@ def _frozen_ignore(red: RedOutcome) -> list[str]:
 
 
 def _hung_frozen(wb: Workbench, red: RedOutcome, done: GreenOutcome) -> list[str]:
-    """The tests of this green attempt that hit the per-test limit and are tests the red step froze (a test that is
-    not frozen is the implementation's to fix, with the test named in the next prompt)."""
-    return [h.id for h in done.hung if h.id in red.new_ids and _test_file(wb, h.id) in _frozen_tests(red)]
+    """The tests of this green attempt that hit the per-test limit and are red tests of the task whose file is frozen:
+    the red step's own files and the test files that an earlier red step of the task wrote (the manifest's
+    `preexisting`, frozen by the test path freeze). A test that is not frozen is the implementation's to fix, with the
+    test named in the next prompt."""
+    frozen = {*_frozen_tests(red), *(red.manifest.preexisting if red.manifest else ())}
+    return [h.id for h in done.hung if h.id in red.required and _test_file(wb, h.id) in frozen]
 
 
 def _hang_question(wb: Workbench, tests: Sequence[str], done: GreenOutcome) -> ResultQuestion:
@@ -837,7 +840,7 @@ def _run_task(
             assert red.manifest is not None and red.base_report is not None
             _check_step(
                 wb, "green", task.key, attempts["green"],
-                red=(red.manifest.red_sha, [*red.base_report.tests, *red.new_ids]),
+                red=(red.manifest.red_sha, [*red.base_report.tests, *red.required]),
             )  # fmt: skip
             with deadline.timed(wb.emit):  # a `RoleLimit` carries the near pass its step applied (`agent_step`)
                 done = run_green(wb, task, red, attempt=attempts["green"], previous_failure=retry, carry=carry)
