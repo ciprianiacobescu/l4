@@ -58,6 +58,7 @@ class Entry:
 class Snapshot:
     git: Git
     commit: str
+    where: str = "the store"  # in messages: what was read
 
     def _list(self, path: str, *, recursive: bool = False) -> list[Entry]:
         args = ["ls-tree", "-z", "-l", "--full-tree", *(["-r"] if recursive else []), self.commit, "--", path]
@@ -76,11 +77,11 @@ class Snapshot:
 
     def _blob(self, entry: Entry) -> bytes:
         if entry.mode == "120000":
-            raise refused(f"{shown(entry.path)} is a symbolic link in the store")
+            raise refused(f"{shown(entry.path)} is a symbolic link in {self.where}")
         if entry.mode == "160000":
-            raise refused(f"{shown(entry.path)} is a submodule in the store")
+            raise refused(f"{shown(entry.path)} is a submodule in {self.where}")
         if entry.mode not in ("100644", "100755"):
-            raise refused(f"{shown(entry.path)} is not a file in the store")
+            raise refused(f"{shown(entry.path)} is not a file in {self.where}")
         if entry.size > MAX_FILE_BYTES:
             raise refused(f"{shown(entry.path)} is larger than {MAX_FILE_BYTES} bytes")
         return self.git.run_bytes("cat-file", "blob", entry.sha)
@@ -90,15 +91,15 @@ class Snapshot:
         entry = next((e for e in self._list(path) if e.path == path), None)
         return None if entry is None else self._blob(entry)
 
-    def _folders(self, path: str) -> list[str]:
+    def folders(self, path: str) -> list[str]:
         return [e.path.rsplit("/", 1)[1] for e in self._list(f"{path}/") if e.mode in ("040000", "120000")]
 
     def changes(self) -> list[str]:
         """The open changes."""
-        return sorted(n for n in self._folders(CHANGES) if n != "archive" and CHANGE_NAME.fullmatch(n))
+        return sorted(n for n in self.folders(CHANGES) if n != "archive" and CHANGE_NAME.fullmatch(n))
 
     def archived(self, name: str) -> bool:
-        found = (_ARCHIVED.match(folder) for folder in self._folders(f"{CHANGES}/archive"))
+        found = (_ARCHIVED.match(folder) for folder in self.folders(f"{CHANGES}/archive"))
         return any(m and m.group(1) == name for m in found)
 
     def change_files(self, name: str) -> dict[str, bytes]:
@@ -109,7 +110,7 @@ class Snapshot:
             why = "it is archived there" if self.archived(name) else "there is no such change"
             raise refused(f"the store has no change {name} that is open: {why} (commit {self.commit[:12]})")
         if top.mode != "040000":
-            raise refused(f"{base} is a symbolic link or not a folder in the store")
+            raise refused(f"{base} is a symbolic link or not a folder in {self.where}")
         entries = self._list(f"{base}/", recursive=True)
         if len(entries) > MAX_FILES:
             raise refused(f"{base} holds more than {MAX_FILES} files")

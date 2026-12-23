@@ -23,7 +23,9 @@ class StoreTask:
     title: str
     done: bool
     line: int  # 1-based, in the whole file
-    digest: str  # of the title and its continuation lines: the tick is not part of it
+    digest: str  # of the title and its continuation lines: neither the tick nor the evidence is part of it
+    marker_char: str = " "  # what the brackets hold
+    marker_offset: int | None = None  # of that byte, in the data that was parsed
 
 
 @dataclass(frozen=True)
@@ -59,19 +61,32 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip(" \t\ufeff"))
 
 
+EVIDENCE = " (evidence: "
+
+
+def _without_evidence(title: str) -> str:
+    """The title of a ticked task without what `l4 store return` added to it."""
+    at = title.rfind(EVIDENCE)
+    return title[:at].rstrip() if at >= 0 and title.endswith(")") else title
+
+
 def parse_tasks(data: bytes, offset: int = 0) -> tuple[StoreTask, ...]:
     lines = data.decode("utf-8", "replace").split("\n")
     tasks = []
     for task in parse_openspec_tasks(data):
         first = lines[task.line - 1].rstrip("\r")
-        parts = [task.title]
+        parts = [_without_evidence(task.title) if task.done else task.title]
         for line in lines[task.line :]:
             line = line.rstrip("\r")
             if not line.strip() or _indent(line) <= _indent(first) or OPENSPEC_TASK_RE.match(line):
                 break
             parts.append(line.strip())
         digest = hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
-        tasks.append(StoreTask(task.number, task.title, task.done, task.line + offset, digest))
+        tasks.append(
+            StoreTask(
+                task.number, task.title, task.done, task.line + offset, digest, task.marker_char, task.marker_offset
+            )
+        )
     return tuple(tasks)
 
 

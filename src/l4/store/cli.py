@@ -1,5 +1,6 @@
-"""`l4 store list` and `l4 store import` (L4-STO-001; store-import D1, D6)."""
+"""`l4 store list`, `import` and `return` (L4-STO-001, -006; store-import D1, D6, D7)."""
 
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -9,7 +10,8 @@ from l4.config.redaction import load_app_config
 from l4.config.schema import L4Config, StoreCfg
 from l4.context import AppContext
 from l4.exitcodes import ExitCode, L4Exit
-from l4.store import importer
+from l4.fsutil import atomic_write_bytes
+from l4.store import importer, returns
 from l4.store.reader import open_store, shown, usage
 from l4.store.select import split_groups
 
@@ -19,8 +21,8 @@ NOT_CONFIGURED = (
 )
 
 
-def _say(app: AppContext, text: str) -> None:
-    click.echo(app.redactor.redact_text(text))
+def _say(app: AppContext, text: str, *, err: bool = False) -> None:
+    click.echo(app.redactor.redact_text(text), err=err)
 
 
 def _configured(app: AppContext) -> tuple[AppContext, L4Config, StoreCfg]:
@@ -83,4 +85,42 @@ def run_store_import(
         "do not push it.",
     )
     _say(app, "next: read the files, commit them and open a pull request")
+    return ExitCode.OK
+
+
+def run_store_return(
+    app: AppContext, *, change: str, evidence: str, output: Path | None = None, push: bool = False,
+    store_dir: Path | None = None, store_ref: str | None = None, no_fetch: bool = False,
+) -> ExitCode:  # fmt: skip
+    app, cfg, store = _configured(app)
+    if push and store_dir is not None:
+        raise usage("--push sends to the store's remote and reads it: it is not allowed with --store-dir")
+    text = returns.check_evidence(app, evidence)
+    base = returns.base_snapshot(app, cfg, fetch=not no_fetch)
+    snapshot = open_store(store, app.environ, app.repo, store_dir=store_dir, store_ref=store_ref)
+    with tempfile.TemporaryDirectory(prefix="l4-store-") as folder:
+        built = returns.build(Path(folder), snapshot, base, cfg, store, change, text, app.environ)
+        quiet = output is None and not push  # the patch alone goes to stdout
+        if output is not None:
+            try:
+                atomic_write_bytes(output, built.patch)
+            except OSError as exc:
+                raise usage(f"--output: cannot write {output}: {exc.strerror}") from None
+        if push:
+            returns.push(built, store)
+        _say(app, f"ticked: {', '.join(built.ticks.done)}", err=quiet)
+        if built.ticks.not_done:
+            _say(app, f"not done on origin, left open: {', '.join(built.ticks.not_done)}", err=quiet)
+        if built.ticks.edited:
+            _say(app, f"edited here since the import, not ticked: {', '.join(built.ticks.edited)}", err=quiet)
+        if output is not None:
+            _say(app, f"patch written to {output}: apply it in a clone of the store with `git am`")
+        if push:
+            _say(
+                app,
+                f"pushed the branch {built.branch} to the store. Next: open a pull request from it into {store.ref} "
+                "and have it reviewed. L4 does not open or merge it.",
+            )
+        elif output is None:
+            click.echo(built.patch, nl=False)
     return ExitCode.OK

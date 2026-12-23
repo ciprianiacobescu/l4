@@ -304,6 +304,18 @@ _SPECS: dict[str, tuple[str, Callable[[], list[click.Parameter]]]] = {
             *_store_source(),
         ],
     ),
+    "store return": (
+        "Prepare the done tasks of an imported change for the store; it never merges or archives there.", lambda: [
+            click.Argument(["change"], metavar="NAME"),
+            _opt("--evidence", "evidence", required=True,
+                 help="One line that shows the work: a pull request link or a commit."),
+            _opt("--output", "output", type=click.Path(dir_okay=False, path_type=Path),
+                 help="Write the patch to this file instead of printing it."),
+            _flag("--push", "push", help="Push the branch to the store's remote."),
+            *_store_source(),
+            _flag("--no-fetch", "no_fetch", help="Read the local origin/<base> ref without fetching it first."),
+        ],
+    ),
     "s1": ("S1 data set: export, canary, score, report, audit (M1.6).", lambda: [
         click.Argument(["words"], nargs=-1),
         _opt("--out", "out", type=click.Path(path_type=Path)),
