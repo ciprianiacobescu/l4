@@ -258,6 +258,26 @@ def test_two_schemas_that_point_at_each_other_with_keywords_beside_the_ref() -> 
     assert compare_openapi(added, looped("a"))
 
 
+def test_keywords_beside_a_ref_are_compared_at_every_place() -> None:
+    wrapper = {"$ref": "#/components/schemas/Y"}
+
+    def shaped(document, at_a, at_b):
+        schemas = document["components"]["schemas"]
+        schemas["Y"] = {"type": "string"}
+        order(document)["properties"].update(a=at_a, b=at_b)
+
+    def shared(d):
+        d["components"]["schemas"]["W"] = {**wrapper, "readOnly": True}
+        shaped(d, {"$ref": "#/components/schemas/W"}, {"$ref": "#/components/schemas/W"})
+
+    def inlined(d):
+        shaped(d, {**wrapper, "readOnly": True}, {**wrapper, "writeOnly": True})
+
+    found = compare_openapi(changed(shared), changed(inlined))
+    base = "/requestBody/content/application~1json/schema/properties/b"
+    assert f"{base}/writeOnly" in pointers(found[0]) and f"{base}/readOnly" in pointers(found[0])
+
+
 def test_a_shared_path_item_keeps_its_operations_beside_other_keys() -> None:
     def shared(kind):
         def edit(d):

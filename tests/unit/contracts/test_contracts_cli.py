@@ -11,6 +11,7 @@ import yaml
 from l4.cli import main
 from l4.contracts import source as source_module
 from l4.contracts.source import SourceError, fetch_source, read_source_dir
+from l4.security.protected import is_protected
 
 REMOTE = "git@git.example.invalid:acme/scheduler.git"
 TOKEN = "ghp_" + "a1B2c3D4" * 5
@@ -144,6 +145,10 @@ def test_scn_ctr_07_accept_then_check(world: World, capsys) -> None:
     assert "0 new, 2 accepted, 0 settled" in capsys.readouterr().out
     world.publish(openapi("/a", "/b", note="integer", words="only wording"))
     assert world.l4("check") == 0
+
+
+def test_agents_may_not_edit_the_accepted_file() -> None:
+    assert is_protected(".l4/contracts/api.json")
 
 
 def test_scn_ctr_08_an_accepted_operation_changes_again(world: World, capsys) -> None:

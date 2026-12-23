@@ -228,7 +228,7 @@ class _Walk:
 
     def __init__(self, source: dict[str, Any], copy: dict[str, Any]) -> None:
         self.source, self.copy = source, copy
-        self.seen: set[tuple[object, object]] = set()
+        self.seen: set[tuple[str, str]] = set()
         self.found: list[tuple[str, str, str | None, str | None]] = []
 
     def _print(self, side: dict[str, Any], value: Any, mode: str) -> str:
@@ -238,8 +238,9 @@ class _Walk:
         if mode == _NODE:
             ref_a, a = _deref(self.source, a)
             ref_b, b = _deref(self.copy, b)
-            if ref_a is not None or ref_b is not None:
-                pair = (ref_a or id(a), ref_b or id(b))
+            # only a pair of references can loop: an inline side ends the walk by itself
+            if ref_a is not None and ref_b is not None:
+                pair = (ref_a, ref_b)
                 if pair in self.seen:
                     return
                 self.seen.add(pair)
