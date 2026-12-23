@@ -22,6 +22,7 @@ SECTION_2_1 = {
 
 EXTRA = {"s1", "mcp serve", "mcp install"}  # M1.6: not a SPEC 2.1 command; the harness's S1 data-set tool
 EXTRA |= {"skills install", "skills status"}  # skills-install: L4-SKL-003
+EXTRA |= {"contracts check", "contracts accept"}  # contract-drift: L4-CTR-003
 YOLO_WORDS = (
     "draft", "check", "review", "findings", "accept", "waive", "activate", "status", "cancel", "resume", "go",
 )  # fmt: skip
@@ -78,6 +79,8 @@ ARGV = {
     "kg propose": ["kg", "propose"],
     "skills install": ["skills", "install", "--dry-run", "--agent", "kiro"],
     "skills status": ["skills", "status"],
+    "contracts check": ["contracts", "check"],
+    "contracts accept": ["contracts", "accept", "api", "--reason", "go"],
     "s1": ["s1", "export"],
     "mcp serve": ["mcp", "serve"],
     "mcp install": ["mcp", "install", "--client", "cursor"],

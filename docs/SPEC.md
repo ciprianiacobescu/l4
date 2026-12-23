@@ -520,6 +520,8 @@ of the harness package.
 | `l4 kg propose [--min-units N] [--dry-run]` | Write inbox drafts for recurring patterns that no lesson covers, for a person to finish and promote; never writes `lessons.md`, stages or commits (L4-KG-012) | inbox files; the index under the cache root |
 | `l4 skills install [--agent auto\|all\|claude-code\|codex\|opencode\|kiro] [--project] [--force] [--dry-run]` | Copy the `l4` skill that ships in this package into each coding agent's skill folder (L4-SKL-003): user scope `~/.claude/skills/l4`, `~/.agents/skills/l4` (and `~/.codex/skills/l4` when it exists), `~/.config/opencode/skills/l4`, `~/.kiro/skills/l4`; `--project` the repository's `.claude/`, `.agents/`, `.opencode/`, `.kiro/` `skills/l4`. `auto` takes the agents whose home folder or CLI is present. One line per target; a manifest `.l4-skill.json` per copy; an edited copy is refused (exit 2) unless `--force`; a symbolic link, or a folder that resolves outside the agent folder, is always refused; no network | the target folders `<skills dir>/l4/` only |
 | `l4 skills status` | Each installed copy of the skill with its version, `current`, `old` or `newer`, and the files edited since the install (L4-SKL-003) | none |
+| `l4 contracts check [--json] [--source-dir ID=PATH]...` | Compare each contract file of `contracts` with its source and report the differences that nobody accepted (L4-CTR-002, L4-CTR-004). Exit 0: nothing new; 11: something new; 3: a contract could not be read (outranks 11); 2: bad configuration or argument | a temporary bare repository under the cache root; no file of the repository |
+| `l4 contracts accept ID --reason TEXT [--source-dir ID=PATH]...` | A person records the present differences of one contract (L4-CTR-003); an agent is refused (exit 2) | writes `.l4/contracts/<id>.json`; no commit |
 | `l4 feedback add --kind refactor\|duplication\|tests\|config\|behaviour --text TEXT\|- [--title T] [--at PATH[:L[-L]]]… [--env NAME] [--when W --then T] [--lesson] [--draft] [--unit ID]` | Ask for a change to an open unit (L4-FBK-003): append an item to the unit's `feedback.md` (created when missing) with the lines named by `--at` quoted (at most 40 lines or 4,000 bytes, redacted), Status `submitted` (`draft` with `--draft`), and print the item id, the file and the `git add`, `git commit` and `git push` lines that send it. The unit is `--unit`, else the checked-out `l4/<framework>/<name>` branch; the kind rules of L4-FBK-002 are checked before writing; exit 0, 2 for a bad item, place or unit (nothing written) | edits `feedback.md` only; no commit, push or forge call |
 | `l4 feedback list [--unit ID] [--json]` | List the items of a unit (id, status, kind, first place, title, problems); `--json` prints `l4/feedback@1` | none |
 | `l4 feedback show FB-NNN [--unit ID] [--json]` | Show one item as the file holds it; `--json` adds its problems and its content sha256 | none |
@@ -1191,6 +1193,40 @@ base branch. Units the harness creates itself on a unit branch — fix units, cl
 bootstrap unit — are exempt: they are recorded in the ledger (`fix.spawned`, `bootstrap.spawned`) and derive their
 authority from the approved parent spec. Edits by humans to an *existing* unit's spec on its branch are accepted (they
 are part of the review conversation); *new* human-authored units on a unit branch are not.
+
+### 3.3 Contracts copied from another repository
+
+A file that several repositories need (an OpenAPI file, for example) is often copied by hand, and nothing tells the
+owner of the copy that the source changed. `contracts` names such copies. The harness reports the drift; it never
+repairs it, because the source can be the side that is wrong.
+
+**L4-CTR-001** The configuration MUST accept a list `contracts` (§3.2), empty by default, and an empty list changes
+nothing. An entry has an `id` (`[a-z0-9][a-z0-9-]{0,63}`, unique), a `copy` path in this repository, a `format`
+(`openapi` or `bytes`) and a `source` with `remote`, `ref` and `path`. The load MUST refuse (exit 2) a path that is
+absolute or has `..`, a `ref` that is not a plain branch name, and a `remote` that is not `ssh://`, `https://` or
+`user@host:path` or that carries a password or token. The message MUST name the key and MUST NOT repeat the value.
+
+**L4-CTR-002** For `format: openapi` the comparison MUST report each operation (method and path, a trailing `/`
+ignored) that is missing in the copy, only in the copy, or structurally different, the last with JSON pointers. It
+MUST NOT report wording: `description`, `summary`, `example`, `examples`, `title`, `tags`, `operationId`,
+`externalDocs` and `x-*` are dropped as keywords only, so a property, parameter, header, response or security scheme
+with such a name is data. Local `$ref`s are followed (a recursive one ends at its second visit; a remote or dangling
+one is compared as its text), path-level parameters belong to each operation and are matched by `in` and `name`,
+`required`, `enum` and `type` lists are sets, every other list is ordered, and an operation's security is its own or
+else the document's. For `format: bytes` there is one difference when the bytes differ.
+
+**L4-CTR-003** `.l4/contracts/<id>.json` holds the accepted differences: for each, its key (kind, method, path) and a
+digest of what differs, plus one reason, the source commit and the date. A difference is new when no entry has its key
+and digest, so an accepted operation that changes again is new. An entry that no difference matches is reported as
+settled and is no failure. Only a person may run `l4 contracts accept` (an agent is refused before anything is read
+or written); it needs `--reason` and replaces the file. The file is protected like the others under `.l4/` (§18).
+
+**L4-CTR-004** The commands MUST NOT write a contract file. A source or a copy that cannot be read (a failed fetch, a
+file that is missing, a link, over 5 MiB, not parsable or not OpenAPI 3) MUST end with exit 3, never with "no
+differences"; new differences end with exit 11. The source is one commit of the branch, fetched with depth 1 into a
+temporary bare repository under `$L4_CACHE/contracts/` with the caller's own credentials and no prompt, or read from a
+local clone's `refs/remotes/origin/<ref>` with `--source-dir`, without a fetch. Text from the files is redacted and
+freed of control characters before it is printed.
 
 ---
 
@@ -25069,6 +25105,63 @@ the files that the live probe of 2.2.6 ran (`tests/fixtures/recorded/opencode/2.
 - **Then** each fails its `binary` step with the major text of L4-OCG-002 (the first names `opencode2`, `v2` and
   `@opencode/cli`), no call is made, the question escalates with `no delegate profile is usable:` and that reason, and
   no `delegate.result{status: deferred}` is recorded
+
+### 23.32 Copied contracts (CTR)
+
+#### SCN-CTR-01 (+) No contracts · L4-CTR-001
+- **Given** a configuration whose `contracts` list is empty
+- **When** `l4 contracts check` runs
+- **Then** it says so, reads no source and exits 0
+
+#### SCN-CTR-02 (−) An unsafe entry is refused · L4-CTR-001
+- **Given** an entry with a path with `..`, a remote with a token, an `ext::` remote or a branch that starts with `-`
+- **When** the configuration is loaded
+- **Then** the load fails with exit 2, names the key and does not print the token
+
+#### SCN-CTR-03 (+) A new operation in the source · L4-CTR-002
+- **Given** a source with an operation that the copy lacks
+- **When** `l4 contracts check` runs
+- **Then** the report has `missing_in_copy` with its method and path, and it exits 11
+
+#### SCN-CTR-04 (+) A changed request · L4-CTR-002
+- **Given** a source that adds an optional request field and no longer requires another one
+- **When** the two files are compared
+- **Then** the operation is `differs`, and the pointers name both
+
+#### SCN-CTR-05 (−) Wording is no difference · L4-CTR-002
+- **Given** two files that differ only in descriptions, examples, tags, operation ids, schema names or a trailing slash
+- **When** they are compared
+- **Then** nothing is reported
+
+#### SCN-CTR-06 (+) A property named like a keyword counts · L4-CTR-002
+- **Given** a source that adds a property named `description` to a schema
+- **When** the two files are compared
+- **Then** the operation is `differs`
+
+#### SCN-CTR-07 (+) Accept, then check · L4-CTR-003
+- **Given** a person who accepted the present differences with a reason
+- **When** nothing changed and `l4 contracts check` runs
+- **Then** it exits 0 and counts them as accepted
+
+#### SCN-CTR-08 (+) An accepted operation changes again · L4-CTR-003
+- **Given** an operation whose difference was accepted
+- **When** the source changes it and `l4 contracts check` runs
+- **Then** the difference is reported as new
+
+#### SCN-CTR-09 (−) An agent does not accept · L4-CTR-003
+- **Given** an agent
+- **When** it runs `l4 contracts accept`
+- **Then** it is refused with exit 2 and no file changes
+
+#### SCN-CTR-10 (−) The source cannot be read · L4-CTR-004
+- **Given** a fetch that fails, or a file that is missing, does not parse or is too large
+- **When** `l4 contracts check` runs
+- **Then** it exits 3, which is not the code for new differences, and the message names the contract
+
+#### SCN-CTR-11 (−) The copy is left alone · L4-CTR-004
+- **Given** differences between the source and the copy
+- **When** `l4 contracts check` runs
+- **Then** no file of the working tree has changed
 
 ## 24. Definition of done
 

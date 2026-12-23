@@ -45,6 +45,7 @@ def _common() -> list[click.Parameter]:
 
 
 NYI = "(not yet implemented) Exits 2."
+SOURCE_DIR_HELP = "Read that contract's source from this local clone (its origin/<ref>), without a fetch."
 REASON_HELP = (
     "Why the unit can continue. For a unit halted on a task, the implementer of that task also reads it "
     "(at most 300 characters)."
@@ -282,6 +283,15 @@ _SPECS: dict[str, tuple[str, Callable[[], list[click.Parameter]]]] = {
         ],
     ),
     "skills status": ("Show each installed l4 skill: version, current or old, and edited files.", lambda: []),
+    "contracts check": ("Compare each copied contract with its source and report what nobody accepted.", lambda: [
+        _flag("--json", "as_json", help="Print every difference as JSON."),
+        _opt("--source-dir", "source_dirs", multiple=True, metavar="ID=PATH", help=SOURCE_DIR_HELP),
+    ]),
+    "contracts accept": ("Record the present differences of one contract, with a reason (a person only).", lambda: [
+        click.Argument(["contract_id"], metavar="ID"),
+        _opt("--reason", "reason", help="Why the differences stay."),
+        _opt("--source-dir", "source_dirs", multiple=True, metavar="ID=PATH", help=SOURCE_DIR_HELP),
+    ]),
     "s1": ("S1 data set: export, canary, score, report, audit (M1.6).", lambda: [
         click.Argument(["words"], nargs=-1),
         _opt("--out", "out", type=click.Path(path_type=Path)),
@@ -591,6 +601,7 @@ _GROUPS = {
     "mcp": click.Group("mcp", help="L4 as an MCP server for IDEs and agents."),
     "skills": click.Group("skills", help="The l4 skill for coding agents."),
     "kg": click.Group("kg", help="Read the recorded history across units (manual; nothing reaches an agent)."),
+    "contracts": click.Group("contracts", help="Contract files copied from another repository: report drift."),
 }
 for _group in _GROUPS.values():
     cli.add_command(_group)

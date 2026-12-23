@@ -162,6 +162,7 @@ WRITES: dict[str, Callable[[Mapping[str, Any]], str | None]] = {
     "feedback submit": _only(WARN),
     "feedback withdraw": _only(WARN),
     "lessons": _lessons,
+    "contracts accept": _only(WARN),
 }
 
 
