@@ -216,6 +216,11 @@ def test_every_task_done_already(ready, capsys):
     assert_refused(ready, capsys, "--spec", "plans", say="done already")
 
 
+def test_a_change_without_a_spec_delta_is_refused_with_the_reason(ready, capsys):
+    ready.change(extra={"specs/plans/spec.md": None})
+    assert_refused(ready, capsys, say="has no spec delta")
+
+
 def test_a_change_the_store_does_not_have(ready, capsys):
     assert_refused(ready, capsys, say="no such change")
 

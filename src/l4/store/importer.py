@@ -187,6 +187,10 @@ def prepare(snapshot: Snapshot, store: StoreCfg, repo: Path, root: str, name: st
     if all(t.done for t in tasks):
         raise refused(f"every task of the groups of {store.component} is done already")
     deltas = _available(files)
+    if not deltas:
+        raise refused(
+            f"the change {name} has no spec delta: L4 implements only what has a scenario to prove. Add one there"
+        )
     shared = any(g.component not in (None, store.component) for g in groups)
     capabilities = choose_capabilities(list(deltas), specs, shared=shared)
     baselines = _baselines(snapshot, repo, base, {c: deltas[c] for c in capabilities})
