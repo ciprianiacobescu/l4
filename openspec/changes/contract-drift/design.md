@@ -55,7 +55,8 @@ person may run do), and the file is protected like the other files under `.l4/`.
 
 ## D5 Output
 
-One block per contract: source commit, counts of new, accepted and settled, then the new ones, at most 50, each on one line
+One block per contract: the source's branch and commit, this repository's commit (and whether the copy has uncommitted
+edits), counts of new, accepted and settled, then the new ones, at most 50, each on one line
 with at most three pointers. `--json` prints everything. Text from the files is untrusted: control characters are replaced
 and lengths are cut, and `redact_text` runs over it. Exit 0: nothing new. A new difference and an unreadable source have two
 different exit codes; use existing members of `ExitCode` if they fit.
