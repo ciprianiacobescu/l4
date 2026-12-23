@@ -3,7 +3,7 @@
 Write each group's tests first and see them fail.
 
 ## 1. Configuration (L4-CTR-001; D1)
-- [ ] 1.1 Tests, then the `contracts` list in `src/l4/config/schema.py`, the committed schema files that a test keeps in step, and the reference configuration in `docs/SPEC.md`.
+- [x] 1.1 Tests, then the `contracts` list in `src/l4/config/schema.py`, the committed schema files that a test keeps in step, and the reference configuration in `docs/SPEC.md`.
 
 ## 2. The comparison (L4-CTR-002; D3)
 - [ ] 2.1 Tests, then the pure comparison in `src/l4/contracts/`.

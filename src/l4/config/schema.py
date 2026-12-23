@@ -27,7 +27,8 @@ from pydantic import (
 
 from l4.config import defaults as d
 from l4.config.roles import HARNESS_ADAPTERS, JUDGE_ADAPTERS, JUDGE_ROLES
-from l4.vcs.names import valid_branch_prefix
+from l4.redact import Redactor
+from l4.vcs.names import valid_base_branch, valid_branch_prefix
 
 OPAQUE_SECTIONS = ("archive",)
 
@@ -1073,6 +1074,67 @@ class DelegateCfg(_Strict):
         return value
 
 
+_CONTRACT_ID = r"^[a-z0-9][a-z0-9-]{0,63}$"
+# The remote reaches `git fetch`: ssh, https or the scp form only, each part starting with a letter or a digit so that
+# none can be read as a flag; no password, no query. An https URL has no user (it is usually a token).
+_HOST = r"[A-Za-z0-9][A-Za-z0-9.-]*"
+_USER = r"[A-Za-z0-9_][A-Za-z0-9._-]*"
+_REMOTE_PATH = r"[A-Za-z0-9._~/-]+"
+_CONTRACT_REMOTES = tuple(
+    re.compile(pattern)
+    for pattern in (
+        rf"^https://{_HOST}(?::[0-9]+)?/{_REMOTE_PATH}\Z",
+        rf"^ssh://(?:{_USER}@)?{_HOST}(?::[0-9]+)?/{_REMOTE_PATH}\Z",
+        rf"^{_USER}@{_HOST}:{_REMOTE_PATH}\Z",
+    )
+)
+_SHAPES_ONLY = Redactor({})
+
+
+def _contract_path(value: str) -> str:
+    pure = PurePosixPath(value)
+    if not value or not value.isprintable() or pure.is_absolute() or ".." in pure.parts or not pure.parts:
+        raise ValueFree("must be a relative path to a file, without '..'")
+    return value
+
+
+ContractPath = Annotated[str, AfterValidator(_contract_path)]
+
+
+class ContractSourceCfg(_Strict):
+    remote: str
+    ref: str
+    path: ContractPath
+
+    @field_validator("remote")
+    @classmethod
+    def _remote(cls, value: str) -> str:
+        known = any(pattern.match(value) for pattern in _CONTRACT_REMOTES)
+        if not known or _SHAPES_ONLY.redact_text(value) != value:
+            raise ValueFree(
+                "must be an ssh:// or https:// git URL, or git@host:group/repo.git, without a password or token"
+            )
+        return value
+
+    @field_validator("ref")
+    @classmethod
+    def _ref(cls, value: str) -> str:
+        if not valid_base_branch(value) or not value.isprintable():
+            raise ValueFree("must be a plain branch name")
+        return value
+
+
+class ContractCfg(_Strict):
+    """A file of this repository that was copied from another one (contract-drift L4-CTR-001)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, serialize_by_alias=True)
+
+    id: Annotated[str, StringConstraints(pattern=_CONTRACT_ID)]
+    copy_path: ContractPath = Field(alias="copy")  # `copy` is a method of BaseModel
+    format: Literal["openapi", "bytes"]
+    source: ContractSourceCfg
+
+
 class L4Config(_Strict):
     # pydantic's own error text quotes the input (a token in ci.cli_versions): the outermost model decides to hide it
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
@@ -1101,6 +1163,17 @@ class L4Config(_Strict):
     observability: ObservabilityCfg = Field(default_factory=ObservabilityCfg)
     yolo: YoloCfg = Field(default_factory=YoloCfg)
     delegate: DelegateCfg = Field(default_factory=DelegateCfg)
+    contracts: list[ContractCfg] = Field(default_factory=list)
+
+    @field_validator("contracts")
+    @classmethod
+    def _one_entry_per_id(cls, value: list[ContractCfg]) -> list[ContractCfg]:
+        seen: set[str] = set()
+        for contract in value:
+            if contract.id in seen:
+                raise ValueFree(f"contracts: two entries have the id {contract.id!r}")
+            seen.add(contract.id)
+        return value
 
     @model_validator(mode="after")
     def _no_credential_in_the_forge_token_variable(self) -> "L4Config":

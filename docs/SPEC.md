@@ -1167,6 +1167,15 @@ observability:
   redact_env: [L4_FORGE_TOKEN, L4_TRIGGER_TOKEN, OPENROUTER_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY,
                CODEX_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, KIRO_API_KEY, TYPESAFE_API_KEY, L4_GITHUB_APP_KEY, OPENCODE_API_KEY]
   redact_forge_urls: true      # the forge host is `<forge>` in everything the harness commits (L4-OBS-002)
+
+contracts: []                  # files copied from another repository, checked by `l4 contracts check` (L4-CTR-001):
+# - id: scheduler-api          # [a-z0-9][a-z0-9-]{0,63}, unique
+#   copy: fixtures/scheduler.openapi.yaml    # a path inside this repository
+#   format: openapi            # openapi | bytes
+#   source:
+#     remote: git@git.example.invalid:acme/scheduler.git   # ssh, https or scp form; no password or token
+#     ref: main                # a branch
+#     path: api/openapi.yaml   # a path inside the source repository
 ```
 
 **L4-CFG-003** `doctor` MUST reject: a role chain referencing an unknown profile; a profile with both `adapter`
