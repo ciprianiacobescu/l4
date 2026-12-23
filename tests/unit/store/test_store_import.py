@@ -217,7 +217,8 @@ def test_every_task_done_already(ready, capsys):
 
 
 def test_a_change_without_a_spec_delta_is_refused_with_the_reason(ready, capsys):
-    ready.change(extra={"specs/plans/spec.md": None})
+    ready.change()
+    ready.store.commit({f"{CHANGE}/specs/plans/spec.md": None})
     assert_refused(ready, capsys, say="has no spec delta")
 
 
