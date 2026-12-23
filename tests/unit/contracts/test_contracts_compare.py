@@ -242,6 +242,45 @@ def test_interlinked_recursive_schemas_stay_cheap() -> None:
     assert len(compare_openapi(added, linked("string"))) == 2
 
 
+def test_two_schemas_that_point_at_each_other_with_keywords_beside_the_ref() -> None:
+    def looped(kind):
+        def edit(d):
+            schemas = d["components"]["schemas"]
+            schemas["A"] = {"$ref": "#/components/schemas/B", "nullable": True}
+            schemas["B"] = {"$ref": "#/components/schemas/A", "format": kind}
+            order(d)["properties"]["note"] = {"$ref": "#/components/schemas/A"}
+
+        return changed(edit)
+
+    assert compare_openapi(looped("a"), looped("a")) == []
+    assert compare_openapi(looped("a"), looped("b"))
+    added = changed(lambda d: d["paths"].update({"/x": {"get": {"responses": {}}}}))
+    assert compare_openapi(added, looped("a"))
+
+
+def test_a_shared_path_item_keeps_its_operations_beside_other_keys() -> None:
+    def shared(kind):
+        def edit(d):
+            d["components"]["pathItems"] = {"P": {"get": {"parameters": [{"name": "q", "in": kind}]}}}
+            d["paths"]["/p"] = {"$ref": "#/components/pathItems/P", "parameters": []}
+
+        return changed(edit)
+
+    [found] = compare_openapi(shared("query"), shared("header"))
+    assert (found.method, found.path) == ("GET", "/p")
+
+
+def test_a_path_item_that_cannot_be_followed_is_compared_as_text() -> None:
+    def remote(target):
+        return changed(lambda d: d["paths"].update({"/p": {"$ref": target}}))
+
+    assert compare_openapi(remote("./a.yaml"), remote("./a.yaml")) == []
+    [found] = compare_openapi(remote("./a.yaml"), remote("./b.yaml"))
+    assert (found.kind, found.path) == ("differs", "/p")
+    [missing] = diffs(remote("./a.yaml"))
+    assert (missing.kind, missing.path) == ("missing_in_copy", "/p")
+
+
 @pytest.mark.parametrize("ref", ["#/components/schemas/Gone", "https://schemas.example.invalid/a.json"])
 def test_a_dangling_or_remote_ref_is_compared_as_text(ref: str) -> None:
     def pointing(target):
@@ -301,6 +340,21 @@ MERGE_BOMB = "openapi: 3.0.0\npaths: {}\na0: &a0 {k: v}\n" + "".join(
         "openapi: 3.0.0\npaths: {}\nx: !!python/object/apply:os.system [id]",
         BOMB,
         MERGE_BOMB,
+    ],
+    ids=[
+        "syntax",
+        "empty",
+        "list",
+        "swagger 2",
+        "no paths",
+        "paths list",
+        "path not a mapping",
+        "operation not a mapping",
+        "alias into itself",
+        "too deep",
+        "python tag",
+        "alias bomb",
+        "merge bomb",
     ],
 )
 def test_a_file_that_is_no_openapi_3_document_is_an_error(text: str) -> None:

@@ -128,7 +128,7 @@ def _resolve(document: dict[str, Any], ref: Any) -> dict[str, Any] | None:
     for part in ref[2:].split("/"):
         part = part.replace("~1", "/").replace("~0", "~")
         if isinstance(node, dict):
-            node = next((value for key, value in node.items() if str(key) == part), None)
+            node = node[part] if part in node else next((v for k, v in node.items() if str(k) == part), None)
         elif isinstance(node, list) and part.isdecimal() and int(part) < len(node):
             node = node[int(part)]
         else:
@@ -143,7 +143,8 @@ def _deref(document: dict[str, Any], node: Any) -> tuple[str | None, Any]:
     while isinstance(node, dict) and (target := _resolve(document, ref := node.get("$ref"))) is not None:
         beside = {k: v for k, v in node.items() if k != "$ref" and not _is_wording(str(k))}
         if beside:
-            return None, {**beside, "$target": {"$ref": ref}}
+            # the schema that holds these keywords keeps its own `$ref` as its identity, so a loop through it ends
+            return (followed[-1] if followed else None), {**beside, "$target": {"$ref": ref}}
         if ref in followed:
             break
         followed.append(ref)
@@ -304,13 +305,25 @@ def _security(value: Any) -> list[Any]:
     return sorted(entries, key=lambda entry: json.dumps(entry, sort_keys=True, default=repr))
 
 
+def _path_item(document: dict[str, Any], item: dict[Any, Any]) -> dict[Any, Any]:
+    """A referenced path item with the keys written beside its `$ref` on top: its operations are never hidden."""
+    followed: set[str] = set()
+    while (target := _resolve(document, ref := item.get("$ref"))) is not None and ref not in followed:
+        followed.add(ref)
+        item = {**target, **{key: value for key, value in item.items() if key != "$ref"}}
+    return item
+
+
 def _operations(document: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
     found: dict[tuple[str, str], dict[str, Any]] = {}
     paths = _mapping(document.get("paths"), "`paths` entry")
     for path in sorted(paths, key=str):
         if str(path).startswith("x-"):
             continue
-        _, item = _deref(document, _mapping(paths[path], "path"))
+        item = _path_item(document, _mapping(paths[path], "path"))
+        name = str(path).rstrip("/") or "/"
+        if "$ref" in item:  # a remote or dangling one: what it holds cannot be seen, so its text is compared
+            found["$ref", str(path)] = {"$ref": item["$ref"]}
         for method in METHODS:
             if method not in item:
                 continue
@@ -322,10 +335,8 @@ def _operations(document: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any
             security = _security(operation["security"] if "security" in operation else document.get("security", []))
             if security:
                 view["security"] = {"any of": security}
-            name = str(path).rstrip("/") or "/"
-            if (method.upper(), name) in found:  # both `/a` and `/a/`: neither may hide the other
-                name = str(path)
-            found[method.upper(), name] = view
+            taken = (method.upper(), name) in found  # both `/a` and `/a/`: neither may hide the other
+            found[method.upper(), str(path) if taken else name] = view
     return found
 
 
