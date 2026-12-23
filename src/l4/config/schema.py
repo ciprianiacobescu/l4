@@ -27,7 +27,7 @@ from pydantic import (
 
 from l4.config import defaults as d
 from l4.config.roles import HARNESS_ADAPTERS, JUDGE_ADAPTERS, JUDGE_ROLES
-from l4.vcs.names import valid_branch_prefix
+from l4.vcs.names import valid_base_branch, valid_branch_prefix
 
 OPAQUE_SECTIONS = ("archive",)
 
@@ -133,10 +133,60 @@ def effective_delivery(cfg: "L4Config") -> Literal["vendored", "fetched", "actio
     return "vendored"
 
 
+_STORE_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")  # OpenSpec's rule for a store id
+_COMPONENT = re.compile(r"^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$")  # part of a branch name (`l4 store return`)
+
+
+class StoreCfg(_Strict):
+    """One shared OpenSpec store (store-import D2). `remote` and `ref` reach git's command line, and `remote` may be
+    printed: no option-like value, no credential, only https, ssh or `git@host:path`."""
+
+    id: str
+    remote: str
+    ref: str = "main"
+    component: str
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, value: str) -> str:
+        if not _STORE_ID.fullmatch(value):
+            raise ValueFree("must be a kebab-case store id, as in the store's .openspec-store/store.yaml")
+        return value
+
+    @field_validator("remote")
+    @classmethod
+    def _remote(cls, value: str) -> str:
+        if found := _SCP_REPO.fullmatch(value):
+            parts = (found["user"], found["host"])
+        elif _HARNESS_REPO.fullmatch(value) and not (value.startswith("https://") and "@" in value):
+            authority = value.split("://", 1)[1].split("/", 1)[0]
+            parts = tuple(authority.split("@"))
+        else:
+            parts = ("-",)
+        if any(part.startswith("-") for part in parts):
+            raise ValueFree("must be an https:// or ssh:// git URL (or git@host:path) without a credential")
+        return value
+
+    @field_validator("ref")
+    @classmethod
+    def _ref(cls, value: str) -> str:
+        if not valid_base_branch(value):
+            raise ValueFree("must be a branch name")
+        return value
+
+    @field_validator("component")
+    @classmethod
+    def _component(cls, value: str) -> str:
+        if not _COMPONENT.fullmatch(value):
+            raise ValueFree("must be a name of letters, digits, '-' and '_'")
+        return value
+
+
 class OpenSpecCfg(_Strict):
     package: NpmName = d.OPENSPEC_PACKAGE
     version: ToolVersion = d.OPENSPEC_VERSION
     root: str = "openspec"
+    store: StoreCfg | None = None
 
 
 class KiroCfg(_Strict):

@@ -754,6 +754,12 @@ spec:
     package: "@fission-ai/openspec" # installed into the harness-owned prefix $L4_CACHE/tools/openspec-<version> (L4-OSP-001)
     version: "1.14.0"
     root: openspec
+    store: null                    # one shared OpenSpec store for `l4 store` (L4-STO-001); null: none
+    # store:
+    #   id: team-plans             # must equal `id` in the store's .openspec-store/store.yaml
+    #   remote: git@host:group/plans.git  # https://, ssh:// or git@host:path, without a credential
+    #   ref: main                  # a branch
+    #   component: web-app         # what this repository is called in the store's task groups
   kiro:
     root: .kiro/specs
     write_in_progress_marker: true # [-] while a task runs
