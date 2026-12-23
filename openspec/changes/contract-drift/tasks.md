@@ -13,4 +13,4 @@ Write each group's tests first and see them fail.
 - [x] 3.2 Tests, then the accepted file, `check`, `accept` and `--json`.
 
 ## 4. Documents
-- [ ] 4.1 `docs/SPEC.md` (requirements and scenarios), `docs/runbook.md`, `CHANGELOG.md` under Unreleased.
+- [x] 4.1 `docs/SPEC.md` (requirements and scenarios), `docs/runbook.md`, `CHANGELOG.md` under Unreleased.

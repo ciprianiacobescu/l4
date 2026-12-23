@@ -2683,6 +2683,8 @@ creates `l4:resume` only. `l4 setup gitlab` creates no labels.
 | `l4 questions accept Q-NNN --unit <unit> [--no-push]` | Takes the suggestion of the clarifier as the answer. It commits to the unit branch and pushes. `--no-push` shows the change and writes nothing. | Yes: `questions.md` on the unit branch |
 | `l4 questions answer Q-NNN --unit <unit> --text <text> [--replace] [--no-push]` | Writes your answer. It commits to the unit branch and pushes. `--text -` reads standard input. `--replace` replaces the answer of an answered verdict question and keeps the old one in a comment ([7.3.1](#731-escalated-with-no-convertible-finding)). | Yes: `questions.md` on the unit branch |
 | `l4 yolo check\|review\|activate\|status\|cancel\|resume\|report <plan-id>` | Operates a delivery plan ([section 12](#12-delivery-plans)). `check`, `status` and `report` only read. | The others: yes |
+| `l4 contracts check [--json] [--source-dir <id>=<path>]` | Compares each copied contract with its source ([10.11](#1011-contract-files-copied-from-another-repository)). | No |
+| `l4 contracts accept <id> --reason <text> [--source-dir <id>=<path>]` | A person records the present differences. | Yes: `.l4/contracts/<id>.json` |
 | `l4 verify --unit <unit>` | Runs only the verification of an `implemented` or `verifying` unit. It also accepts an `awaiting_human` unit when all verdicts are answered. | Yes |
 
 These commands and options are not available in 0.4.63. `l4 --help` marks each with `(not yet implemented)`. They stop
@@ -2702,6 +2704,7 @@ with exit 2: `l4 unlock`, `l4 status --rebuild`, `l4 resume --extend-iterations`
 | `.l4/fix.json`, `.l4/followup.json` | Fix unit or follow-up unit folder | **No.** |
 | `ledger-pending/*.jsonl` | Lock ref `refs/l4/locks/<framework>/<name>` | **No.** |
 | `.l4/config.yaml` | Project root, on `<base>` | Yes. Run `l4 upgrade` after you change `ci.*`, `forge.base_branch`, `forge.branch_prefix`, `forge.token_env`, `roles` or `profiles`. |
+| `.l4/contracts/<id>.json` | Project root | **No.** `l4 contracts accept` writes it. Commit it. |
 | `.github/workflows/l4.yml`, `.l4/ci/l4.gitlab-ci.yml` | Project | **No.** `l4 upgrade` writes them. |
 
 ### 10.6 A Kiro judge, clarifier or readiness reviewer
@@ -3060,6 +3063,44 @@ Risks:
 `l4 doctor` adds a note to PRV-001 for a custom-provider profile on OpenCode 1 whose model entry has an `output` above
 32000 and that has no key: `<profile> asks for at most 32000 output tokens although its model entry allows <output>
 (OpenCode 1's default): set options.max_output_tokens to use it`. The note does not change the status of the check.
+
+### 10.11 Contract files copied from another repository
+
+Use this when a file in your repository is a copy of a file that another repository owns. `l4` tells you when the two
+no longer agree. It does not change the copy.
+
+1. Name the copy in `.l4/config.yaml`:
+
+```yaml
+contracts:
+  - id: scheduler-api
+    copy: fixtures/scheduler.openapi.yaml
+    format: openapi            # or bytes
+    source:
+      remote: git@git.example.invalid:acme/scheduler.git
+      ref: main
+      path: api/openapi.yaml
+```
+
+2. Run `l4 contracts check`. It reads the head of the branch with your own git credentials and asks no question. For
+   each contract it shows the source commit, your commit, and the new, accepted and settled differences.
+3. For each new difference, decide which side is wrong. Do not copy the whole source file over the copy: the source can
+   be the side that is wrong.
+4. To keep the differences that stay, run `l4 contracts accept scheduler-api --reason "<why>"` in a terminal. It records
+   all present differences of that contract. An agent cannot run it. Commit `.l4/contracts/scheduler-api.json`.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | No new difference. |
+| 11 | A difference that nobody accepted. |
+| 3 | A contract could not be read. This is not "no differences". |
+| 2 | The configuration or an argument is wrong. |
+
+A machine that has a clone of the source can use `--source-dir scheduler-api=<path>`. It reads `origin/<ref>` of that
+clone and does not fetch, so fetch the clone first.
+
+In `openapi` format, wording is not a difference: descriptions, summaries, examples, titles, tags, operation ids, `x-`
+keys and schema names. Root `servers`, security scheme definitions and `webhooks` are not compared.
 
 ## 11. Known limits of 0.4.63
 
