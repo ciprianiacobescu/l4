@@ -1464,6 +1464,53 @@ command runs pytest, otherwise the ID in each test's name (`it("C-1a2b3c4d: …"
 **L4-CRT-003** `doctor` MUST report *orphan* IDs found in tests but absent from every active or archived unit
 (`SPEC-005`, warning).
 
+### 4.8 Shared OpenSpec store
+
+Some changes concern several repositories, so their specs live in a shared OpenSpec store. L4 runs only the changes of
+the repository it is in. `l4 store` brings one repository's part of a store change into that repository as an ordinary
+change (the store's `store-optional` layout), and prepares the done tasks for the store. Nothing on a run path reads a
+store.
+
+**L4-STO-001 A store is optional.** `spec.openspec.store` names one store (`id`, `remote`, `ref`, `component`). It is
+not set by default. Without it L4 MUST behave as before, and `l4 store` MUST refuse with the key to set (exit 2) and read
+nothing. `remote` is an `https://` or `ssh://` URL or `git@host:path`, without a credential and never option-like; `ref`
+is a branch name. A message never repeats a refused value. OpenSpec's own `store:` line stays unused (L4-OSP-002).
+
+**L4-STO-002 Only marked groups are imported.** A level-2 heading of the store change's `tasks.md` starts a group. A
+group belongs to a component when the first non-blank line under its heading is exactly
+`<!-- l4:component=<id> -->`; the heading's text is never used to guess. `l4 store import` MUST take every group of the
+configured component, with its task numbers and text unchanged, and MUST name the omitted groups. With no such group it
+MUST refuse, show the marker line and write nothing. When the change also has groups of another component, `--spec
+CAPABILITY` (repeatable) MUST name the spec deltas to take; else the default is all of them.
+
+**L4-STO-003 One commit, read only.** Every file of an import MUST come from one commit, which `store.json` records.
+The remote is fetched at depth 1 into a bare repository under `$L4_CACHE/stores/`; `--store-dir PATH` reads the commit
+`--store-ref` (default `HEAD`) of a local clone, committed content only. The store's clone MUST stay unchanged: no fetch
+into it, no checkout, no registry. The store's id MUST equal the configured one. Symbolic links and submodules in the
+change are refused, and sizes and file counts are limited.
+
+**L4-STO-004 Refuse work that is not ready.** The import MUST refuse, before it writes anything: a change that is not
+open (missing or archived); a change whose name is open or archived in this repository; a change with an open task in a
+group numbered 0 (the gates); a change whose schema in the store has a `review.md` artifact but that has no `review.md`
+or no ticked group 0 (also when the schema it names cannot be read); and a change whose selected tasks are all done. The
+verdict in `review.md` is free text and is not parsed: the ticked gates are the evidence, and the output says so.
+
+**L4-STO-005 The result is a valid change or nothing.** The import writes `openspec/changes/<name>/` with
+`proposal.md`, `design.md`, the selected deltas, `tasks.md` with the selected groups, a new `.openspec.yaml`
+(`schema: spec-driven`) and `store.json` (store id, commit, change, component, capabilities, each task's id and text
+digest, the omitted groups; no remote and no local path), and never commits. For a delta with MODIFIED, REMOVED or
+RENAMED requirements this repository MUST hold the store's main spec text (line ends aside) or lack the capability; then
+the store's main spec is written as the baseline. After the import the change MUST pass `validate --strict`; a failed
+validation or write MUST remove every file the import wrote.
+
+**L4-STO-006 Return ticks, never archives.** `l4 store return NAME --evidence TEXT` reads `store.json` and the change at
+`origin/<forge.base_branch>`, open or archived, so only merged work counts. It MUST tick only tasks that are done there
+and unchanged in the store, add the evidence to each ticked line and touch no other line. It MUST refuse when the store
+archived or removed the change, when a task's text differs from its digest, or when there is nothing to tick, and it
+MUST NOT recreate a folder. It builds the commit on `l4-return/<name>-<component>` outside the store's clone and prints
+it as a patch (or writes it to `--output`). Only `--push` sends that branch to the store's remote; it is not allowed
+with `--store-dir`, never pushes to `ref`, never forces, and L4 never opens or merges the store's pull request.
+
 ---
 
 ## 5. Intake, ODD and gates
@@ -25069,6 +25116,83 @@ the files that the live probe of 2.2.6 ran (`tests/fixtures/recorded/opencode/2.
 - **Then** each fails its `binary` step with the major text of L4-OCG-002 (the first names `opencode2`, `v2` and
   `@opencode/cli`), no call is made, the question escalates with `no delegate profile is usable:` and that reason, and
   no `delegate.result{status: deferred}` is recorded
+
+### 23.32 Shared OpenSpec store (STO)
+
+#### SCN-STO-01 (−) No store is configured · L4-STO-001
+- **Given** no `spec.openspec.store`
+- **When** `l4 store list` runs
+- **Then** it exits 2, names `spec.openspec.store` and reads nothing
+
+#### SCN-STO-02 (+) The own units are unaffected · L4-STO-001
+- **Given** a configured store
+- **When** the units are listed
+- **Then** only the changes of this repository are listed, and no store is read
+
+#### SCN-STO-03 (+) One of two components · L4-STO-002
+- **Given** a change with a group of this component, one of another and an unmarked group
+- **When** `l4 store import` runs
+- **Then** only this component's group is written, with its task numbers and text unchanged, and the omitted groups are named
+
+#### SCN-STO-04 (−) No marker · L4-STO-002
+- **Given** a heading that names this repository without the marker
+- **When** `l4 store import` runs
+- **Then** it exits 14, shows the marker line and writes nothing
+
+#### SCN-STO-05 (−) The capabilities of a shared change must be named · L4-STO-002
+- **Given** a change with groups of another component
+- **When** `l4 store import` runs without `--spec`
+- **Then** it exits 14 and lists the capabilities
+
+#### SCN-STO-06 (+) A local clone with uncommitted edits · L4-STO-003
+- **Given** a clone of the store whose working tree has edits
+- **When** `l4 store import --store-dir` runs
+- **Then** the committed text is imported, and the clone's files, branches and index are unchanged
+
+#### SCN-STO-07 (−) A symlink in the change · L4-STO-003
+- **Given** a file of the store's change that is a symbolic link
+- **When** `l4 store import` runs
+- **Then** it exits 14 and writes nothing
+
+#### SCN-STO-08 (−) An open gate · L4-STO-004
+- **Given** a group 0 with an unticked task
+- **When** `l4 store import` runs
+- **Then** it exits 14 and names the task
+
+#### SCN-STO-09 (−) A duplicate name · L4-STO-004
+- **Given** an open or archived change of that name in this repository
+- **When** `l4 store import` runs
+- **Then** it exits 14 and changes nothing
+
+#### SCN-STO-10 (+) A shared requirement is modified · L4-STO-005
+- **Given** a selected delta that modifies a capability this repository lacks
+- **When** `l4 store import` runs, then the tasks are ticked and the change is archived
+- **Then** the store's main spec is written as the baseline, and the change validates and archives
+
+#### SCN-STO-11 (−) The baselines differ · L4-STO-005
+- **Given** the capability with other text in this repository than in the store
+- **When** `l4 store import` runs
+- **Then** it exits 14 and names the capability
+
+#### SCN-STO-12 (−) Validation fails · L4-STO-005
+- **Given** an imported change that does not validate strictly
+- **When** `l4 store import` runs
+- **Then** every file that the import wrote is removed and the messages are shown
+
+#### SCN-STO-13 (+) Merged work · L4-STO-006
+- **Given** the change archived on the base branch with all tasks done
+- **When** `l4 store return --evidence TEXT` runs
+- **Then** the patch ticks exactly those tasks, adds the evidence and touches no other line
+
+#### SCN-STO-14 (−) The store moved on · L4-STO-006
+- **Given** a store that archived the change or changed a task's text
+- **When** `l4 store return` runs
+- **Then** it exits 14, names it and recreates nothing
+
+#### SCN-STO-15 (−) The review is missing · L4-STO-004
+- **Given** a schema with a review artifact and a change without `review.md` or without group 0
+- **When** `l4 store import` runs
+- **Then** it exits 14 and says which one is missing
 
 ## 24. Definition of done
 
