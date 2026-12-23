@@ -162,6 +162,8 @@ WRITES: dict[str, Callable[[Mapping[str, Any]], str | None]] = {
     "feedback submit": _only(WARN),
     "feedback withdraw": _only(WARN),
     "lessons": _lessons,
+    "store import": _only(WARN),
+    "store return": lambda options: REFUSE if options.get("push") else WARN,
     "contracts accept": _only(WARN),
 }
 

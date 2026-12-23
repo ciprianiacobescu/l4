@@ -27,6 +27,7 @@ Other documents:
 11. [Known limits of 0.4.63](#11-known-limits-of-0463)
 12. [Delivery plans](#12-delivery-plans)
 13. [Reading the history (`l4 kg`)](#13-reading-the-history-l4-kg)
+14. [Changes from a shared OpenSpec store (`l4 store`)](#14-changes-from-a-shared-openspec-store-l4-store)
 
 ## Words used in this runbook
 
@@ -3837,3 +3838,65 @@ with no scope goes to every task.
 
 A report from a test repository can go into `docs/live/` after one check. Run `scripts/dev/scrub.py check`. Save the
 report only when the check is clean.
+
+## 14. Changes from a shared OpenSpec store (`l4 store`)
+
+Some changes concern more than one repository. Their specs live in a shared OpenSpec store. L4 runs only the changes of
+your repository. The `l4 store` commands bring your part of a store change into your repository. After that, you work as
+usual: review, plan, run, archive.
+
+### 14.1 Set up
+
+Add the store to `.l4/config.yaml` (the key is `spec.openspec.store`):
+
+```yaml
+spec:
+  openspec:
+    store:
+      id: team-plans                     # the `id` in the store's .openspec-store/store.yaml
+      remote: git@host:group/plans.git
+      ref: main                          # a branch
+      component: web-app                 # the name of this repository in the store
+```
+
+Do not put a password or a token in `remote`. L4 uses your own git credentials and does not prompt.
+
+In the store, mark each task group of your repository. The marker is the first line under the `## ` heading:
+
+```markdown
+## 1. Web page
+<!-- l4:component=web-app -->
+
+- [ ] 1.1 Show the plan
+```
+
+A group without a marker belongs to no repository (gates, production, sign-off).
+
+### 14.2 Procedure: import a change
+
+1. Run `l4 store list`. It shows the open changes and your open tasks in each.
+2. Run `l4 store import <name>`. If the change also has tasks of another repository, add `--spec <capability>` for each
+   spec that is yours. The command tells you the names.
+3. Read the files. The command lists them, and names the groups that it left out.
+4. Commit the files and open a pull request.
+
+The command refuses a change with an open gate (group 0), a change that needs a review and has none, and a change that
+you have already. It writes all files or none.
+
+> **WARNING:** The text of the store is now part of your repository. If the store is private and your repository is not,
+> do not push it.
+
+To read a local clone of the store, add `--store-dir <path>` (and `--store-ref <commit>`). The clone does not change.
+
+### 14.3 Procedure: return the done tasks
+
+Do this after your work is merged.
+
+1. Run `l4 store return <name> --evidence "<pull request link>" --output return.patch`.
+2. In a clone of the store, on a new branch, run `git am return.patch`. Open a pull request there.
+
+Or run the command with `--push`. It pushes the branch `l4-return/<name>-<component>` to the store. You open the pull
+request. L4 does not merge it, and it does not archive a change in the store.
+
+The command refuses when the store has archived the change, or when the text of a task has changed there. Then agree the
+tasks with the owner of the store and tick them by hand.

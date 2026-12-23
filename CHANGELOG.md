@@ -16,6 +16,9 @@ consumer can decide when to move its pin (`l4 upgrade --harness-ref vX.Y.Z`).
 - Contract files copied from another repository can be checked for drift (L4-CTR-001..004). Name them in `contracts` in `.l4/config.yaml`. `l4 contracts check` compares each copy with its source (OpenAPI structure, or bytes) and exits 11 for a difference that nobody accepted, 3 when it could not read a contract. `l4 contracts accept <id> --reason <text>`, for a person only, records the present differences in `.l4/contracts/<id>.json`. No contract file is ever written, and the list is empty by default.
 - Doctor check SPEC-003: it fails for a store-only repository, and says when a `store:` line is ignored or when the stores under `references:` are not read.
 - **Upgrade:** a store-only repository that also has Kiro units now stops at the start of a run: set `spec.frameworks: [kiro]`. A repository with its own `openspec/specs/` or `openspec/changes/` behaves as before.
+- `spec.openspec.store` names one shared OpenSpec store. It is not set by default, and without it nothing changes (L4-STO-001 to 006).
+- `l4 store list` and `l4 store import` bring this repository's part of a store change into `openspec/changes/`, read at one commit. Only task groups marked `<!-- l4:component=<id> -->` are taken.
+- `l4 store return` prepares the tasks that are done on the base branch as a commit for the store. With `--push` it pushes one branch. It never merges or archives there.
 
 ## 0.4.63 (2026-12-09)
 
