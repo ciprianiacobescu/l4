@@ -16,6 +16,7 @@ SECTION_2_1 = {
     "init", "doctor", "plan", "run", "status", "probe", "verify", "archive", "questions", "lessons",
     "simulate", "unlock", "resume", "retry", "restart", "ci render", "ci render-child", "ci map-exit", "upgrade",
     "setup gitlab", "setup github", "ci watch", "ci start", "eval", "ci cache-key", "ci render-setup",
+    "store list", "store import",
     "feedback add", "feedback list", "feedback show", "feedback submit", "feedback withdraw",
     "kg build", "kg report", "kg why", "kg propose",
 }  # fmt: skip
@@ -82,6 +83,8 @@ ARGV = {
     "mcp serve": ["mcp", "serve"],
     "mcp install": ["mcp", "install", "--client", "cursor"],
     "eval": ["eval", "--dry-run", "--judge", "j"],
+    "store list": ["store", "list"],
+    "store import": ["store", "import", "n"],
 }
 
 

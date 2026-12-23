@@ -10,7 +10,7 @@ Write each group's tests first and see them fail.
 - [x] 2.2 Tests, then the pure selection of groups and capabilities.
 
 ## 3. Import (L4-STO-004, L4-STO-005; D5, D6)
-- [ ] 3.1 Tests, then the refusals, the writer with its clean-up, `l4 store list` and `l4 store import`.
+- [x] 3.1 Tests, then the refusals, the writer with its clean-up, `l4 store list` and `l4 store import`.
 
 ## 4. Return (L4-STO-006; D7)
 - [ ] 4.1 Tests, then `l4 store return`.

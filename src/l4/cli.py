@@ -130,6 +130,18 @@ def _flag(*names: str, **kw: Any) -> click.Option:
     return click.Option(list(names), is_flag=True, **kw)
 
 
+def _store_source() -> tuple[click.Option, click.Option]:
+    return (
+        _opt(
+            "--store-dir",
+            "store_dir",
+            type=click.Path(path_type=Path),
+            help="Read this local clone of the store instead of its remote; only committed text, nothing is changed.",
+        ),
+        _opt("--store-ref", "store_ref", help="With --store-dir: the commit, branch or tag to read (default HEAD)."),
+    )
+
+
 def _no_fetch() -> click.Option:
     return _flag(
         "--no-fetch", "no_fetch", help="Read the local refs for the state; a run's worktree still fetches the unit."
@@ -282,6 +294,16 @@ _SPECS: dict[str, tuple[str, Callable[[], list[click.Parameter]]]] = {
         ],
     ),
     "skills status": ("Show each installed l4 skill: version, current or old, and edited files.", lambda: []),
+    "store list": ("List the open changes of the shared OpenSpec store and this repository's part.", lambda: [
+        *_store_source(),
+    ]),
+    "store import": (
+        "Bring this repository's part of a store change into openspec/changes/; nothing is committed.", lambda: [
+            click.Argument(["change"], metavar="NAME"),
+            _opt("--spec", "spec", multiple=True, help="A capability whose spec delta to take (repeatable)."),
+            *_store_source(),
+        ],
+    ),
     "s1": ("S1 data set: export, canary, score, report, audit (M1.6).", lambda: [
         click.Argument(["words"], nargs=-1),
         _opt("--out", "out", type=click.Path(path_type=Path)),
@@ -590,6 +612,7 @@ _GROUPS = {
     "yolo": click.Group("yolo", help="Delivery plans: ordered units, a readiness review, one activation."),
     "mcp": click.Group("mcp", help="L4 as an MCP server for IDEs and agents."),
     "skills": click.Group("skills", help="The l4 skill for coding agents."),
+    "store": click.Group("store", help="Changes that live in a shared OpenSpec store (spec.openspec.store)."),
     "kg": click.Group("kg", help="Read the recorded history across units (manual; nothing reaches an agent)."),
 }
 for _group in _GROUPS.values():
