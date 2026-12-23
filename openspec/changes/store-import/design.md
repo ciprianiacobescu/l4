@@ -46,8 +46,9 @@ a criterion of another repository could never be proved here.
 - the store's id is not the configured one, or the change is not open (missing, or archived: say which);
 - a change of that name is here already, open or archived;
 - a group numbered 0 has an open task (the gates);
-- the change's schema has a `review.md`, and it is missing or its verdict is neither `GO` nor `GO-WITH-FIXES`. For
-  `GO-WITH-FIXES` the import goes on and prints that a person must have checked the findings;
+- the store's schema for the change (`openspec/schemas/<schema>/schema.yaml` at the commit) has a `review.md` artifact, and the change has no
+  `review.md` or no group 0. The verdict itself is free text with a history (a NO-GO and a later GO in one file), so L4 does not
+  parse it: the ticked gates are the evidence that a person checked it, and the output says so;
 - every task of the selected groups is done already;
 - a selected delta has MODIFIED, REMOVED or RENAMED requirements, and this repository has that capability with other text
   than the store's main spec. If this repository lacks the capability, the store's main spec is written as its baseline.

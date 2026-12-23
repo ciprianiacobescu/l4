@@ -41,11 +41,15 @@ Every file of an import MUST come from one commit that `store.json` records, and
 - **THEN** the import refuses and writes nothing
 
 ### Requirement: L4-STO-004 Refuse work that is not ready
-The import MUST refuse a change with open gates, without a passing review where its schema has one, or whose name exists here.
+The import MUST refuse a change with open gates, without a review and gates where its schema asks for a review, or whose name exists here.
 
 #### Scenario: SCN-STO-08 An open gate
 - **WHEN** group 0 has an unticked task
 - **THEN** the import refuses and names the task
+
+#### Scenario: SCN-STO-15 The review is missing
+- **WHEN** the change's schema has a review artifact and the change has no `review.md`, or has no group 0
+- **THEN** the import refuses and says which one is missing
 
 #### Scenario: SCN-STO-09 A duplicate name
 - **WHEN** this repository has an open or archived change of that name
