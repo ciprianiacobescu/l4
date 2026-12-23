@@ -9,7 +9,10 @@ import pytest
 import yaml
 
 from l4.cli import main
-from l4.specs.openspec import CliResult, OpenSpecCli, OpenSpecProvider
+from l4.config.loader import load_config
+from l4.specs.detect import collect_units
+from l4.specs.openspec import CliResult, OpenSpecCli
+from l4.specs.providers import providers_for
 
 from .conftest import API, GATES, REMOTE, TASKS, WEB, World, delta, main_spec
 
@@ -72,7 +75,7 @@ def ready(world: World, openspec) -> World:
     return world
 
 
-@pytest.mark.parametrize("argv", [["list"], ["import", "add-plan"]])
+@pytest.mark.parametrize("argv", [["list"], ["import", "add-plan"], ["return", "add-plan", "--evidence", "x"]])
 def test_scn_sto_01_no_store_is_configured(world, capsys, argv):
     assert run(world, *argv) == 2
     assert "spec.openspec.store" in capsys.readouterr().err
@@ -82,7 +85,9 @@ def test_scn_sto_01_no_store_is_configured(world, capsys, argv):
 def test_scn_sto_02_the_own_units_are_unaffected(ready):
     ready.change()
     ready.app.write({"openspec/changes/own-change/proposal.md": "x\n"})
-    units = OpenSpecProvider(ready.app.path, ready.environ).list_units()
+    cfg = load_config(ready.app.path)
+    assert cfg.spec.openspec.store is not None
+    units = collect_units(providers_for(cfg, ready.app.path, ready.environ))
     assert [u.name for u in units] == ["own-change"]
     assert not (ready.tmp / "cache" / "stores").exists()
 

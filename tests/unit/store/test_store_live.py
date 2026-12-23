@@ -27,6 +27,8 @@ def test_scn_sto_10_a_shared_requirement_is_modified(world, capsys):
         provider.set_marker(unit, number, Marker.DONE)
     assert provider.validate(unit).valid
     assert provider.archive(unit).specs_updated
+    xdg = world.tmp / "cache" / "openspec-xdg"  # no store was registered for OpenSpec (L4-OSP-001)
+    assert not [p for p in xdg.rglob("*") if p.is_file()]
     spec = (world.app.path / "openspec/specs/greet/spec.md").read_text()
     assert "greet a named user loudly" in spec
     cli = OpenSpecCli(world.app.path, world.environ)
