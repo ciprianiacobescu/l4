@@ -121,7 +121,7 @@ class ReplayRunner:
 
         self.calls.append((list(argv), cwd, dict(env), timeout))
         exit_code, stdout = self.replies[tuple(argv[2:])]
-        return CmdResult(exit_code, stdout, "")
+        return CmdResult(exit_code, stdout.replace("{{REPO}}", str(cwd)), "")
 
 
 @pytest.fixture

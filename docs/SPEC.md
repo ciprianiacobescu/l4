@@ -1278,7 +1278,13 @@ currently installed at `~/.local/share/l4/npm` without `--save-exact` (PRQ-08) a
 root>)` (the directory containing `openspec/`). A `source` of `global_default`, `declared` or `store`, or any
 `store_id` key, is a provider error. [V, spikes/04: `root.path` is the repo root, not `<repo>/openspec`; a repo with
 no or an empty `openspec/` walks up to an ancestor root with `source:"nearest"`; a global `defaultStore` redirects to
-another repo (`source:"global_default"`) unless `XDG_CONFIG_HOME` and `XDG_DATA_HOME` are isolated.]
+another repo (`source:"global_default"`) unless `XDG_CONFIG_HOME` and `XDG_DATA_HOME` are isolated.] Every JSON reply
+that names a root is checked before it is used; a reply about an ancestor's change says `valid: true` as well [V, 2026-12-23].
+A repository whose OpenSpec configuration has `store:` and that has neither `specs/` nor `changes/` keeps its work in that
+store (OpenSpec's `store-only` layout): `list_units` and the start of a run MUST refuse it by name (exit 14), and SPEC-003
+fails, because it otherwise looks like a repository with no work. A repository with its own `specs/` or `changes/` is
+driven as usual whatever `store:` says (OpenSpec ignores the line there). The stores under `references:` are not read;
+SPEC-003 names them.
 
 **L4-OSP-003** Because `openspec archive --yes` archives even with incomplete tasks and validates only
 non-strictly [V], `archive()` MUST first run its own `done_gate()` and `validate --strict`, and MUST refuse to archive
@@ -9731,7 +9737,7 @@ user's `~/.local/bin`, run the warm-up of L4-PRV-048, and run no installer scrip
 | CFG-013 | warn | a judge chain has a fallback (L4-YOLO-103): a warning when `roles.judges` names one profile (`roles.judges has one profile (<name>): unit verification has no fallback judge when it fails`, and, with no `roles.plan_judges`, that a judge for plan reviews only belongs in `roles.plan_judges`), or `roles.plan_judges` names one (`the plan review has no fallback judge (it does not fall back to roles.judges)`); passes with two or more in each chain that is set; skips an empty `roles.judges` (CFG-002); never changes the exit code | add a second judge profile to the chain named; put a review-only judge in `roles.plan_judges` |
 | SPEC-001 | error | ≥ 1 supported framework detected (SDD) ; legacy OpenSpec reported | — |
 | SPEC-002 | error | `openspec validate --all --strict --json` / Kiro validation of active units | — |
-| SPEC-003 | error | OpenSpec CLI root is the repo's (`root.source == nearest`) | — |
+| SPEC-003 | error | OpenSpec reads this repository: not a store-only one; names an ignored `store:` and unread `references:` (L4-OSP-002) | — |
 | SPEC-004 | warn | Kiro leaves without `_Requirements:_`; OpenSpec tasks without a quoted requirement name (L4-OSP-008); units without criteria; the next task's prompt of any unit would cut a source, or a profile's budget exceeds 60% of its stated model window (L4-IMP-054, L4-IMP-053) | — |
 | SPEC-005 | warn | orphan criterion IDs in tests | — |
 | SPEC-006 | error | harness task parse == `openspec instructions apply` progress | — |
@@ -11207,6 +11213,16 @@ scenario is a spec defect (§26).
   capability `discounts` whose `## Purpose` has at least 50 characters
 - **When** intake runs
 - **Then** the Purpose check passes for both and the unit becomes `ready`.
+
+#### SCN-DET-14 (−) A store-only repository is refused by name · L4-OSP-002
+- **Given** `openspec/config.yaml` with `store: team-plans`, and no `openspec/specs/` or `openspec/changes/`
+- **When** the units are listed or a run starts
+- **Then** exit 14 names the store and the way out; SPEC-003 fails; no agent call.
+
+#### SCN-DET-15 (+) A repository beside a store runs its own units · L4-OSP-002
+- **Given** `store: team-plans` and an own `openspec/changes/own/`
+- **When** the units are listed
+- **Then** `openspec:own` is listed, and SPEC-003 passes and says that the store is ignored.
 
 #### SCN-SEC-08 (−) A planted OpenSpec package never runs · L4-OSP-001, L4-SEC-006
 - **Given** an agent added `node_modules/@fission-ai/openspec` (version 1.14.0, malicious bin) to the worktree

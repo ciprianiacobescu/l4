@@ -155,7 +155,7 @@ def test_unknown_item_and_wrong_item_are_provider_errors(tmp_path: Path, fake_in
     with pytest.raises(OpenSpecCommandError, match="unknown_item"):
         unknown.validate(UnitRef(Framework.OPENSPEC, "nope", repo))
     # a reply about another change must not be taken for this unit's result
-    reply = json.dumps(recorded("validate-add-farewell-strict.json"))
+    reply = json.dumps(recorded("validate-add-farewell-strict.json")).replace("{{REPO}}", str(repo))
     wrong = provider(repo, fake_install, runner=lambda *a: CmdResult(0, reply, ""))
     with pytest.raises(OpenSpecCommandError, match="no result for"):
         wrong.validate(UnitRef(Framework.OPENSPEC, "someone-else", repo))

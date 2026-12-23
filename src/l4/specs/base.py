@@ -105,6 +105,12 @@ class NoFrameworkError(SpecError):
     default_code = ExitCode.REJECTED
 
 
+class ForeignRootError(SpecError):
+    """OpenSpec read, or would read, a root that is not this repository: an ancestor or a store (L4-OSP-002)."""
+
+    default_code = ExitCode.REJECTED
+
+
 class ParentHasOpenChildren(MarkerNotAllowed):
     """A Kiro parent cannot be closed while a required child is open."""
 

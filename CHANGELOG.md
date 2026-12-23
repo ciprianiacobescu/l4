@@ -6,6 +6,16 @@ release is the tag `src-vX.Y.Z` on `amaster`; the release commit on branch `rele
 The harness is before 1.0. Each entry says what was added, what changed in behaviour and what was fixed, so a
 consumer can decide when to move its pin (`l4 upgrade --harness-ref vX.Y.Z`).
 
+## Unreleased
+
+### Fixed
+- L4 now checks that OpenSpec read this repository (L4-OSP-002). The specification required the check, but only half of it was built. In a folder below another OpenSpec root, OpenSpec reads the outer root and answers "valid" for the outer change. Such a reply is now refused (exit 14), and so is a reply about a store.
+- A repository that keeps all its specs and changes in an OpenSpec store (`store:` in `openspec/config.yaml`, with no `openspec/specs/` or `openspec/changes/`) is refused by name. It used to look like a repository with no work.
+
+### Added
+- Doctor check SPEC-003: it fails for a store-only repository, and says when a `store:` line is ignored or when the stores under `references:` are not read.
+- **Upgrade:** a store-only repository that also has Kiro units now stops at the start of a run: set `spec.frameworks: [kiro]`. A repository with its own `openspec/specs/` or `openspec/changes/` behaves as before.
+
 ## 0.4.63 (2026-12-09)
 
 ### Changed

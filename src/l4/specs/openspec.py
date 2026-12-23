@@ -23,6 +23,7 @@ from l4.specs.base import (
     Finding,
     FixUnitExists,
     FixUnitInvalid,
+    ForeignRootError,
     Framework,
     GateReport,
     Marker,
@@ -39,6 +40,7 @@ from l4.specs.base import (
     untagged,
 )
 from l4.specs.criteria import criterion_id, openspec_criteria
+from l4.specs.detect import refuse_store_only
 from l4.specs.fixmark import FixMarker, fix_name, write_fix_marker
 from l4.specs.followup import FollowUpMarker, follow_up_name, write_follow_up_marker
 from l4.specs.markers import MAX_TASKS_BYTES, split_lines, write_marker
@@ -102,11 +104,31 @@ class CliResult:
     data: dict[str, Any]
 
 
+def verify_root(root: object, repo: Path) -> None:
+    """L4-OSP-002: the CLI read this repository, not an ancestor's `openspec/` or a store. It answers "valid" for a
+    change of the wrong root as well, so its reply is worth nothing without this."""
+    if not isinstance(root, dict):
+        raise ForeignRootError(f"OpenSpec named its root as {type(root).__name__}, not as an object")
+    source, store, path = root.get("source"), root.get("store_id"), root.get("path")
+    if source != "nearest" or store is not None:
+        raise ForeignRootError(
+            f"OpenSpec read a root of source {str(source)[:80]!r}"
+            + (f" (store {str(store)[:80]!r})" if store is not None else "")
+            + ", not this repository"
+        )
+    try:
+        same = isinstance(path, str) and Path(path).resolve() == repo.resolve()
+    except (OSError, ValueError, RuntimeError):
+        same = False
+    if not same:
+        raise ForeignRootError(f"OpenSpec read another OpenSpec root ({str(path)[:300]!r}), not this repository")
+
+
 class OpenSpecCli:
     """The pinned OpenSpec CLI (L4-OSP-001): `<node> <prefix>/node_modules/@fission-ai/openspec/bin/openspec.js ...`.
 
     Never the `.bin` shim, `npx` or a PATH lookup of `openspec`: a package planted in the repository would run.
-    M1: spec-providers 1.14 (ensure_installed), 1.15 (argv allow-list), 1.17 (verify_root).
+    M1: spec-providers 1.14 (ensure_installed), 1.15 (argv allow-list).
     """
 
     def __init__(self, repo: Path, environ: Mapping[str, str], *, runner: Runner = run_process) -> None:
@@ -142,6 +164,8 @@ class OpenSpecCli:
                 f"`openspec {' '.join(args)}` printed output that is not JSON (exit {done.returncode})"
                 + (f": {detail[0][:200]}" if detail else "")
             )
+        if data.get("root") is not None:  # an error reply names no root
+            verify_root(data["root"], self._repo)
         return CliResult(tuple(args), done.returncode, data)
 
 
@@ -149,7 +173,7 @@ class OpenSpecProvider:
     """OpenSpec units of one repository checkout (the main repo or a unit worktree).
 
     Units are listed from `openspec/changes/*` on disk and loaded from files; only `validate` starts the CLI.
-    M1: spec-providers 1.19 (archived units, verify_root), 1.20 (progress_agreement), 1.23 (the validation of each
+    M1: spec-providers 1.19 (archived units), 1.20 (progress_agreement), 1.23 (the validation of each
     capability after the archive, L4-OSP-003).
     """
 
@@ -164,6 +188,7 @@ class OpenSpecProvider:
                 ExitCode.USAGE_ERROR, f"spec.openspec.root must be a relative path inside the repo, got {root!r}"
             )
         self._repo = repo
+        self._root = root
         self._changes_parts = (*relative.parts, "changes")
         self._changes = repo.joinpath(*self._changes_parts)
         self._cli = cli or OpenSpecCli(repo, environ)
@@ -173,6 +198,7 @@ class OpenSpecProvider:
             reject_symlinks(self._repo, *self._changes_parts)
         except UnsafeFile:
             return []  # a symlinked `openspec/` or `changes/` would list units from outside the repository
+        refuse_store_only(self._repo, self._root)
         if not self._changes.is_dir():
             return []
         return [

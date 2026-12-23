@@ -23,7 +23,7 @@ NO_LINK = "- [ ] 1. A\n  - [ ] 1.1 do it\n  - [ ] 1.2 [docs] write it up\n"
 def test_the_checks_are_registered_by_the_check_modules():
     load_check_modules()
     ids = {c.id: c for c in REGISTRY.checks()}
-    assert {"SPEC-001", "SPEC-002", "SPEC-004"} <= set(ids)
+    assert {"SPEC-001", "SPEC-002", "SPEC-003", "SPEC-004"} <= set(ids)
     assert ids["SPEC-001"].severity == "error" and not ids["SPEC-001"].unit_aware
     assert ids["SPEC-002"].unit_aware and ids["SPEC-004"].unit_aware
     assert ids["SPEC-004"].severity == "warn"
@@ -241,3 +241,27 @@ def test_spec_004_warns_when_the_never_cut_parts_exceed_the_window(make_ctx):
         result.status == "fail"
         and "openspec:add-x task 1.1: the criteria, the task and the contract alone" in result.message
     )
+
+
+def openspec_config(repo: Path, text: str) -> None:
+    (repo / "openspec").mkdir(exist_ok=True)
+    (repo / "openspec" / "config.yaml").write_text(text)
+
+
+def test_spec_003_refuses_a_store_only_repository_and_names_the_way_out(make_ctx):
+    ctx, _ = make_ctx()
+    assert spec.SPEC_003.run(ctx).status == "skip"
+    openspec_config(ctx.repo, "store: team-plans\n")
+    result = spec.SPEC_003.run(ctx)
+    assert result.status == "fail" and "team-plans" in result.message and "openspec/changes" in (result.fix_hint or "")
+    (ctx.repo / "openspec" / "changes").mkdir()
+    result = spec.SPEC_003.run(ctx)
+    assert result.status == "pass" and "ignored" in result.message
+
+
+def test_spec_003_says_that_references_are_not_read(make_ctx):
+    ctx, _ = make_ctx()
+    openspec_config(ctx.repo, "references: [rs]\n")
+    (ctx.repo / "openspec" / "specs").mkdir()
+    result = spec.SPEC_003.run(ctx)
+    assert result.status == "pass" and "rs" in result.message and "not read" in result.message
