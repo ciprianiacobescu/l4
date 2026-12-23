@@ -289,3 +289,11 @@ def test_list_shows_each_open_change_and_this_components_part(ready, capsys):
     assert "add-plan: 2 open of 2 tasks for web-app" in out
     assert "only-api: no group for web-app" in out
     assert "team-plans" in out
+
+
+def test_a_capability_new_here_without_a_purpose_is_said(ready, capsys):
+    text = delta("ADDED", "Plans", "keep plans").split("## ADDED", 1)[1]
+    ready.change(specs={"plans": "## ADDED" + text})
+    assert take(ready, "--spec", "plans") == 0
+    out = capsys.readouterr().out
+    assert "warning:" in out and "## Purpose" in out and "plans" in out

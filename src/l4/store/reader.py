@@ -123,6 +123,14 @@ def _environ(environ: Mapping[str, str]) -> dict[str, str]:
     return {**environ, "GIT_NO_LAZY_FETCH": "1"}  # a partial clone must not fetch into itself
 
 
+def quiet_ssh(git: Git, environ: Mapping[str, str]) -> None:
+    """ssh asks on the terminal whatever git was told: batch mode, unless the caller chose their own ssh command."""
+    if {"GIT_SSH", "GIT_SSH_COMMAND"} & set(environ):
+        return
+    if not git.run("config", "--get", "core.sshCommand", check=False).stdout.strip():
+        git.env["GIT_SSH_COMMAND"] = "ssh -oBatchMode=yes"
+
+
 def _local(store_dir: Path, ref: str, environ: Mapping[str, str]) -> Snapshot:
     if not store_dir.is_dir():
         raise usage(f"--store-dir: {store_dir} is not a folder")
@@ -143,14 +151,11 @@ def _fetched(cfg: StoreCfg, environ: Mapping[str, str], repo: Path) -> Snapshot:
     git = Git(folder, environ=_environ(environ), forbid=(repo,))
     if not (folder / "HEAD").is_file():
         git.run("init", "--quiet", "--bare", ".")
-    if (
-        not ({"GIT_SSH", "GIT_SSH_COMMAND"} & set(environ))
-        and not git.run("config", "--get", "core.sshCommand", check=False).stdout.strip()
-    ):
-        git.env["GIT_SSH_COMMAND"] = "ssh -oBatchMode=yes"  # ssh asks on the terminal whatever git was told
+    quiet_ssh(git, environ)
     ref = f"refs/heads/{cfg.ref}"
     try:
-        git.fetch(cfg.remote, refspecs=(f"+{ref}:{ref}",), config=(("fetch.recurseSubmodules", "false"),))
+        depth = ("--quiet", "--depth", "1", "--no-tags", "--no-recurse-submodules")
+        git.run("fetch", *depth, cfg.remote, f"+{ref}:{ref}")
     except GitError as exc:
         lines = [line.strip() for line in exc.stderr.splitlines() if line.strip()]
         why = shown(lines[0].removeprefix("fatal: "), 200) if lines else "git failed"

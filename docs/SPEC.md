@@ -1502,6 +1502,8 @@ digest, the omitted groups; no remote and no local path), and never commits. For
 RENAMED requirements this repository MUST hold the store's main spec text (line ends aside) or lack the capability; then
 the store's main spec is written as the baseline. After the import the change MUST pass `validate --strict`; a failed
 validation or write MUST remove every file the import wrote.
+A capability that is new here and has no `## Purpose` passes this validation and is refused at intake (L4-OSP-007), so
+the import warns about it.
 
 **L4-STO-006 Return ticks, never archives.** `l4 store return NAME --evidence TEXT` reads `store.json` and the change at
 `origin/<forge.base_branch>`, open or archived, so only merged work counts. It MUST tick only tasks that are done there

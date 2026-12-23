@@ -25,7 +25,8 @@ def test_the_remote_form_reads_the_head_of_the_configured_branch_into_the_cache(
     snapshot = open_store(world.cfg(), world.environ, world.app.path)
     assert snapshot.commit == head
     assert snapshot.change_files("add-plan")["proposal.md"].startswith(b"## Why")
-    assert list((world.tmp / "cache" / "stores").iterdir())
+    (cache,) = (world.tmp / "cache" / "stores").iterdir()
+    assert (cache / "shallow").read_text().split() == [head]  # depth 1
 
 
 def test_a_later_read_of_the_remote_sees_the_new_head(world):

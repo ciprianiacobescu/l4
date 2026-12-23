@@ -16,7 +16,7 @@ from l4.config.schema import L4Config, StoreCfg
 from l4.fsutil import UnsafeFile, read_inside, reject_symlinks, unlink_inside, write_inside
 from l4.specs.base import Framework, UnitRef
 from l4.specs.detect import refuse_store_only
-from l4.specs.openspec import OpenSpecProvider, intake_errors
+from l4.specs.openspec import OpenSpecProvider, intake_errors, purpose_issues
 from l4.store.reader import Snapshot, check_change_name, refused, shown, usage
 from l4.store.select import MARKER, Group, StoreTask, choose_capabilities, modifies, split_groups
 
@@ -253,3 +253,9 @@ def write(prepared: Prepared, cfg: L4Config, repo: Path, environ: Mapping[str, s
     except BaseException:
         _remove(repo, files, list(folders))
         raise
+
+
+def warnings(prepared: Prepared, root: str, repo: Path) -> list[str]:
+    """What `validate --strict` accepts and L4 refuses later (L4-OSP-007): a new capability without a Purpose."""
+    base = repo.joinpath(*openspec_parts(root))
+    return [i.message for i in purpose_issues(base / "changes" / prepared.name, base / "specs")]

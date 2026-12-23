@@ -15,7 +15,7 @@ from l4.exitcodes import ExitCode, L4Exit
 from l4.forge.base import fetch_auth_config
 from l4.forge.urls import origin_url
 from l4.store.importer import RECORD, openspec_parts
-from l4.store.reader import CHANGES, Snapshot, check_change_name, refused, shown, usage
+from l4.store.reader import CHANGES, Snapshot, check_change_name, quiet_ssh, refused, shown, usage
 from l4.store.select import EVIDENCE, StoreTask, parse_tasks
 from l4.vcs.git import BOT_IDENTITY, Git, GitError
 from l4.vcs.push import PushRejected
@@ -166,6 +166,7 @@ def _commit(
 ) -> tuple[Git, bytes]:
     git = Git(scratch, environ={**environ, "GIT_NO_LAZY_FETCH": "1"})
     git.run("init", "--quiet", "--bare", ".")
+    quiet_ssh(git, environ)
     source = snapshot.git.run("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
     git.run("fetch", "--quiet", "--no-tags", "--depth", "1", source, snapshot.commit)
     git.run("read-tree", snapshot.commit)

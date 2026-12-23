@@ -79,6 +79,8 @@ def run_store_import(
             "review: the ticked gates of group 0 are the evidence that a person checked this change; "
             "L4 does not read the verdict in review.md",
         )
+    for message in importer.warnings(prepared, root, app.repo):
+        _say(app, f"warning: {message}")
     _say(
         app,
         "The store's text is now part of this repository: if the store is private and this repository is not, "
