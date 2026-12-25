@@ -45,6 +45,7 @@ def _common() -> list[click.Parameter]:
 
 
 NYI = "(not yet implemented) Exits 2."
+SOURCE_DIR_HELP = "Read that contract's source from this local clone (its origin/<ref>), without a fetch."
 REASON_HELP = (
     "Why the unit can continue. For a unit halted on a task, the implementer of that task also reads it "
     "(at most 300 characters)."
@@ -128,6 +129,18 @@ def _TOKEN_COMMAND() -> click.Option:  # noqa: N802 - a constant-like option fac
 
 def _flag(*names: str, **kw: Any) -> click.Option:
     return click.Option(list(names), is_flag=True, **kw)
+
+
+def _store_source() -> tuple[click.Option, click.Option]:
+    return (
+        _opt(
+            "--store-dir",
+            "store_dir",
+            type=click.Path(path_type=Path),
+            help="Read this local clone of the store instead of its remote; only committed text, nothing is changed.",
+        ),
+        _opt("--store-ref", "store_ref", help="With --store-dir: the commit, branch or tag to read (default HEAD)."),
+    )
 
 
 def _no_fetch() -> click.Option:
@@ -282,6 +295,37 @@ _SPECS: dict[str, tuple[str, Callable[[], list[click.Parameter]]]] = {
         ],
     ),
     "skills status": ("Show each installed l4 skill: version, current or old, and edited files.", lambda: []),
+    "store list": ("List the open changes of the shared OpenSpec store and this repository's part.", lambda: [
+        *_store_source(),
+    ]),
+    "store import": (
+        "Bring this repository's part of a store change into openspec/changes/; nothing is committed.", lambda: [
+            click.Argument(["change"], metavar="NAME"),
+            _opt("--spec", "spec", multiple=True, help="A capability whose spec delta to take (repeatable)."),
+            *_store_source(),
+        ],
+    ),
+    "store return": (
+        "Prepare the done tasks of an imported change for the store; it never merges or archives there.", lambda: [
+            click.Argument(["change"], metavar="NAME"),
+            _opt("--evidence", "evidence", required=True,
+                 help="One line that shows the work: a pull request link or a commit."),
+            _opt("--output", "output", type=click.Path(dir_okay=False, path_type=Path),
+                 help="Write the patch to this file instead of printing it."),
+            _flag("--push", "push", help="Push the branch to the store's remote."),
+            *_store_source(),
+            _flag("--no-fetch", "no_fetch", help="Read the local origin/<base> ref without fetching it first."),
+        ],
+    ),
+    "contracts check": ("Compare each copied contract with its source and report what nobody accepted.", lambda: [
+        _flag("--json", "as_json", help="Print every difference as JSON."),
+        _opt("--source-dir", "source_dirs", multiple=True, metavar="ID=PATH", help=SOURCE_DIR_HELP),
+    ]),
+    "contracts accept": ("Record the present differences of one contract, with a reason (a person only).", lambda: [
+        click.Argument(["contract_id"], metavar="ID"),
+        _opt("--reason", "reason", help="Why the differences stay."),
+        _opt("--source-dir", "source_dirs", multiple=True, metavar="ID=PATH", help=SOURCE_DIR_HELP),
+    ]),
     "s1": ("S1 data set: export, canary, score, report, audit (M1.6).", lambda: [
         click.Argument(["words"], nargs=-1),
         _opt("--out", "out", type=click.Path(path_type=Path)),
@@ -590,7 +634,9 @@ _GROUPS = {
     "yolo": click.Group("yolo", help="Delivery plans: ordered units, a readiness review, one activation."),
     "mcp": click.Group("mcp", help="L4 as an MCP server for IDEs and agents."),
     "skills": click.Group("skills", help="The l4 skill for coding agents."),
+    "store": click.Group("store", help="Changes that live in a shared OpenSpec store (spec.openspec.store)."),
     "kg": click.Group("kg", help="Read the recorded history across units (manual; nothing reaches an agent)."),
+    "contracts": click.Group("contracts", help="Contract files copied from another repository: report drift."),
 }
 for _group in _GROUPS.values():
     cli.add_command(_group)

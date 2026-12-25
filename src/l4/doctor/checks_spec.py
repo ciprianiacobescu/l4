@@ -1,7 +1,7 @@
-"""SPEC-001, SPEC-002 and SPEC-004: the spec frameworks of the repository and the Kiro units (L4-DET-001, L4-KSP-003).
+"""SPEC-001 to SPEC-004: the spec frameworks of the repository and the Kiro units (L4-DET-001, L4-KSP-003).
 
 Everything is read from files. SPEC-002 covers Kiro units only (OpenSpec's `validate --all` is M1: spec-providers 1.31
-and SPEC-003, -005, -006, -007 with it). Spec Kit is named in SPEC-001's message and never driven.
+and SPEC-005, -006, -007 with it). Spec Kit is named in SPEC-001's message and never driven.
 """
 
 from l4.doctor.context import DoctorContext
@@ -17,7 +17,7 @@ from l4.implementer.unit_context import (
     safe_label,
 )
 from l4.specs.base import Framework, SpecError, SpecProvider, UnitRef
-from l4.specs.detect import active_frameworks, detect_for
+from l4.specs.detect import STORE_ONLY_FIX, active_frameworks, detect_for, store_reference
 from l4.specs.kiro import KiroProvider
 from l4.specs.providers import providers_for
 
@@ -80,6 +80,24 @@ def _spec_002(ctx: DoctorContext) -> CheckResult:
     if errors:
         return CheckResult("fail", _shown(errors), "fix the Kiro spec files named above")
     return CheckResult("pass", f"{len(units)} Kiro unit(s) validate")
+
+
+def _spec_003(ctx: DoctorContext) -> CheckResult:
+    """The units are this repository's own (L4-OSP-002). Read from files; the root of each CLI reply is checked where
+    the reply is read (`verify_root`)."""
+    if Framework.OPENSPEC not in active_frameworks(ctx.cfg, ctx.repo):
+        return CheckResult("skip", "OpenSpec is not active in this repository")
+    root = ctx.cfg.spec.openspec.root
+    found = store_reference(ctx.repo, root)
+    if found.only is not None:
+        message = f"{root}/config.yaml keeps the specs and changes in the store {found.only!r}, which L4 does not read"
+        return CheckResult("fail", message, STORE_ONLY_FIX)
+    notes = ["OpenSpec reads this repository's own specs and changes"]
+    if found.declared is not None:
+        notes.append(f"the store {found.declared!r} is ignored")
+    if found.references:
+        notes.append(f"the referenced stores are not read by L4 or its agents: {_shown(list(found.references))}")
+    return CheckResult("pass", "; ".join(notes))
 
 
 LINK_FIX = "add a `_Requirements: N.M_` line under each leaf, or tag the task with an exempt kind such as [docs]"
@@ -210,6 +228,7 @@ def _spec_004(ctx: DoctorContext) -> CheckResult:
 
 SPEC_001 = register(Check("SPEC-001", "A supported spec framework", "error", _spec_001, CONFIG_SCOPES))
 SPEC_002 = register(Check("SPEC-002", "Kiro units validate", "error", _spec_002, CONFIG_SCOPES, unit_aware=True))
+SPEC_003 = register(Check("SPEC-003", "OpenSpec reads this repository", "error", _spec_003, CONFIG_SCOPES))
 SPEC_004 = register(
     Check("SPEC-004", "Kiro leaves cite requirements", "warn", _spec_004, CONFIG_SCOPES, unit_aware=True)
 )

@@ -149,7 +149,11 @@ def _render_path(loc: tuple[int | str, ...]) -> str:
 
 def _allowed_keys(loc: tuple[int | str, ...]) -> list[str]:
     ann = _strip(_walk(loc)[1])
-    return list(ann.model_fields) if isinstance(ann, type) and issubclass(ann, BaseModel) else []
+    return (
+        [field.alias or name for name, field in ann.model_fields.items()]
+        if isinstance(ann, type) and issubclass(ann, BaseModel)
+        else []
+    )
 
 
 def _is_union(ann: Any) -> bool:

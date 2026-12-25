@@ -9,13 +9,17 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
+
 from l4.config.schema import L4Config
-from l4.fsutil import UnsafeFile, reject_symlinks
-from l4.specs.base import SAFE_NAME, Framework, NoFrameworkError, SpecProvider, UnitRef
+from l4.fsutil import UnsafeFile, read_regular_file, reject_symlinks
+from l4.specs.base import SAFE_NAME, ForeignRootError, Framework, NoFrameworkError, SpecProvider, UnitRef
 
 KIRO_SPEC_FILES = ("requirements.md", "bugfix.md", "design.md", "tasks.md")
 SPECKIT_SIGNALS = ("memory/constitution.md", "init-options.json", "templates")
 _ORDER = (Framework.OPENSPEC, Framework.KIRO)
+MAX_OPENSPEC_CONFIG_BYTES = 256 * 1024
+MAX_SHOWN_ID = 80
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,61 @@ def _openspec(repo: Path, root: str) -> tuple[bool, bool]:
     if (base / "project.md").is_file():
         return False, True
     return any(_dir(repo, *Path(root).parts, name) for name in ("specs", "changes")), False
+
+
+@dataclass(frozen=True)
+class StoreReference:
+    """What `openspec/config.yaml` says about OpenSpec stores."""
+
+    declared: str | None = None  # `store:`
+    own_root: bool = False  # `specs/` or `changes/` is here: OpenSpec then ignores `store:`
+    references: tuple[str, ...] = ()  # `references:`, the ids
+
+    @property
+    def only(self) -> str | None:
+        """The store that holds all the specs and changes of this repository (OpenSpec's `store-only`)."""
+        return None if self.own_root else self.declared
+
+
+def _store_id(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return "".join(c if c.isprintable() else "?" for c in value.strip())[:MAX_SHOWN_ID]
+
+
+def store_reference(repo: Path, root: str = "openspec") -> StoreReference:
+    """Read from files, by the rule of OpenSpec 1.14.0. A configuration that cannot be read names no store."""
+    base = _dir(repo, *Path(root).parts)
+    if base is None:
+        return StoreReference()
+    path = next((base / n for n in ("config.yaml", "config.yml") if (base / n).is_file()), None)
+    if path is None:
+        return StoreReference()
+    try:
+        config = yaml.safe_load(read_regular_file(path, limit=MAX_OPENSPEC_CONFIG_BYTES).decode("utf-8"))
+    except (UnsafeFile, OSError, yaml.YAMLError, RecursionError, ValueError, MemoryError):
+        return StoreReference()
+    if not isinstance(config, dict):
+        return StoreReference()
+    raw = config.get("references")
+    ids = (_store_id(r.get("id") if isinstance(r, dict) else r) for r in (raw if isinstance(raw, list) else []))
+    own_root = any(_dir(repo, *Path(root).parts, name) for name in ("specs", "changes"))
+    return StoreReference(_store_id(config.get("store")), own_root, tuple(i for i in ids if i))
+
+
+def refuse_store_only(repo: Path, root: str = "openspec") -> None:
+    """L4-OSP-002: the units of a store-only repository live elsewhere. Without this it looks like one with no work."""
+    if (store := store_reference(repo, root).only) is not None:
+        raise ForeignRootError(
+            f"{root}/config.yaml keeps this repository's specs and changes in the OpenSpec store {store!r}; L4 runs "
+            f"only units of this repository. {STORE_ONLY_FIX}"
+        )
+
+
+STORE_ONLY_FIX = (
+    "Keep the changes that L4 implements in this repository's own openspec/changes/ (the store can stay beside it), "
+    "or set spec.frameworks without openspec"
+)
 
 
 def kiro_spec_dirs(repo: Path, root: str) -> list[Path]:
@@ -91,7 +150,10 @@ def active_frameworks(cfg: L4Config, repo: Path) -> tuple[Framework, ...]:
 
 
 def require_framework(cfg: L4Config, repo: Path) -> None:
-    """L4-DET-003: `sdd.enforce` and nothing to drive is exit 14, before any branch or agent call."""
+    """L4-DET-003: `sdd.enforce` and nothing to drive is exit 14, before any branch or agent call. A store-only
+    OpenSpec repository is refused whatever `sdd.enforce` says (L4-OSP-002)."""
+    if Framework.OPENSPEC in active_frameworks(cfg, repo):
+        refuse_store_only(repo, cfg.spec.openspec.root)
     if not cfg.sdd.enforce or active_frameworks(cfg, repo):
         return
     found = detect_for(cfg, repo)
