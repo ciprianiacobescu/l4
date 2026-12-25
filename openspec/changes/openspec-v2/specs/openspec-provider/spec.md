@@ -3,7 +3,7 @@ The OpenSpec provider lists, validates and archives the OpenSpec changes of the 
 
 ## ADDED Requirements
 
-### Requirement: L4-OSP-008 A long requirement does not fail a unit
+### Requirement: L4-OSP-010 A long requirement does not fail a unit
 A strict validation MUST NOT fail only because OpenSpec warns that a requirement text is long. The report MUST keep the message as INFO. Every other WARNING or ERROR MUST still fail it.
 
 #### Scenario: SCN-DET-16 Only the length warning
@@ -18,7 +18,7 @@ A strict validation MUST NOT fail only because OpenSpec warns that a requirement
 - **WHEN** a requirement is named like the length warning, and its own WARNING is another one
 - **THEN** the report is not valid
 
-### Requirement: L4-OSP-009 The pinned OpenSpec and its Node
+### Requirement: L4-OSP-011 The pinned OpenSpec and its Node
 The harness MUST pin OpenSpec 2.4.2 by default and MUST require Node 22.20.0 or newer when OpenSpec is active. A repository MAY pin 1.14.0 with `spec.openspec.version`.
 
 #### Scenario: SCN-DET-19 A Node that OpenSpec 2 does not run on
