@@ -7,7 +7,8 @@ import pytest
 
 from .questions_world import qworld  # noqa: F401  (the fixture of the `l4 questions` tests)
 
-RECORDED = Path(__file__).resolve().parents[2] / "fixtures" / "recorded" / "openspec" / "1.14.0"
+RECORDINGS = Path(__file__).resolve().parents[2] / "fixtures" / "recorded" / "openspec"
+VERSIONS = ("1.14.0", "2.4.2")  # both are supported (`spec.openspec.version`): every replayed case runs for each
 
 # The 39-line grammar file of spikes/04 (setup.sh), without a trailing newline.
 GRAMMAR_LINES = [
@@ -25,10 +26,15 @@ GRAMMAR_LINES = [
 ]  # fmt: skip
 
 
+@pytest.fixture(params=VERSIONS)
+def recordings(request: pytest.FixtureRequest) -> Path:
+    return RECORDINGS / request.param
+
+
 @pytest.fixture
-def recorded() -> Callable[[str], Any]:
+def recorded(recordings: Path) -> Callable[[str], Any]:
     def load(name: str) -> Any:
-        return json.loads((RECORDED / name).read_text(encoding="utf-8"))
+        return json.loads((recordings / name).read_text(encoding="utf-8"))
 
     return load
 
@@ -110,7 +116,7 @@ def add_farewell(tmp_path: Path, make_change) -> tuple[Path, Path]:
 
 
 class ReplayRunner:
-    """A `Runner` that answers from recorded OpenSpec outputs (tests/fixtures/recorded/openspec/1.14.0)."""
+    """A `Runner` that answers from recorded OpenSpec outputs (tests/fixtures/recorded/openspec/<version>/)."""
 
     def __init__(self, replies: dict[tuple[str, ...], tuple[int, str]]) -> None:
         self.replies = replies
@@ -125,18 +131,18 @@ class ReplayRunner:
 
 
 @pytest.fixture
-def replay() -> Callable[..., ReplayRunner]:
+def replay(recordings: Path) -> Callable[..., ReplayRunner]:
     """replay("validate-modify-missing-strict", ...) -> a runner that serves those recorded cases by argv."""
     index = {
         row["case"]: row
-        for row in map(json.loads, (RECORDED / "_index.jsonl").read_text(encoding="utf-8").splitlines())
+        for row in map(json.loads, (recordings / "_index.jsonl").read_text(encoding="utf-8").splitlines())
     }
 
     def make(*cases: str) -> ReplayRunner:
         replies = {}
         for case in cases:
             row = index[case]
-            replies[tuple(row["argv"][1:])] = (row["exit"], (RECORDED / row["stdout_file"]).read_text(encoding="utf-8"))
+            replies[tuple(row["argv"][1:])] = (row["exit"], (recordings / row["stdout_file"]).read_text(encoding="utf-8"))
         return ReplayRunner(replies)
 
     return make

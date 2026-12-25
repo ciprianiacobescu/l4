@@ -1,0 +1,17 @@
+{"case": "validate-add-farewell-strict", "argv": ["openspec", "validate", "add-farewell", "--strict", "--json"], "exit": 0, "stdout_file": "validate-add-farewell-strict.json"}
+{"case": "show-add-farewell", "argv": ["openspec", "show", "add-farewell", "--json"], "exit": 0, "stdout_file": "show-add-farewell.json"}
+{"case": "validate-noarg", "argv": ["openspec", "validate", "--strict", "--json"], "exit": 1, "stdout_file": "validate-noarg.txt"}
+{"case": "validate-unknown", "argv": ["openspec", "validate", "nope", "--strict", "--json"], "exit": 1, "stdout_file": "validate-unknown.json"}
+{"case": "validate-modify-missing-strict", "argv": ["openspec", "validate", "modify-missing", "--strict", "--json"], "exit": 0, "stdout_file": "validate-modify-missing-strict.json"}
+{"case": "validate-broken-change-strict", "argv": ["openspec", "validate", "broken-change", "--strict", "--json"], "exit": 1, "stdout_file": "validate-broken-change-strict.json"}
+{"case": "validate-no-shall-strict", "argv": ["openspec", "validate", "no-shall", "--strict", "--json"], "exit": 1, "stdout_file": "validate-no-shall-strict.json"}
+{"case": "validate-no-shall-nonstrict", "argv": ["openspec", "validate", "no-shall", "--json"], "exit": 0, "stdout_file": "validate-no-shall-nonstrict.json"}
+{"case": "apply-task-grammar", "argv": ["openspec", "instructions", "apply", "--change", "task-grammar", "--json"], "exit": 0, "stdout_file": "apply-task-grammar.json"}
+{"case": "apply-task-grammar-crlf", "argv": ["openspec", "instructions", "apply", "--change", "task-grammar-crlf", "--json"], "exit": 0, "stdout_file": "apply-task-grammar-crlf.json"}
+{"case": "validate-with-extras-strict", "argv": ["openspec", "validate", "with-extras", "--strict", "--json"], "exit": 0, "stdout_file": "validate-with-extras-strict.json"}
+{"case": "archive-with-extras-yes-json", "argv": ["openspec", "archive", "with-extras", "--yes", "--json"], "exit": 0, "stdout_file": "archive-with-extras-yes-json.json"}
+{"case": "archive-target-exists-yes-json", "argv": ["openspec", "archive", "with-extras", "--yes", "--json"], "exit": 1, "stdout_file": "archive-target-exists-yes-json.json"}
+{"case": "validate-long-delta-strict", "argv": ["openspec", "validate", "long-delta", "--strict", "--json"], "exit": 1, "stdout_file": "validate-long-delta-strict.json"}
+{"case": "validate-long-spec-strict", "argv": ["openspec", "validate", "wordy", "--strict", "--json"], "exit": 1, "stdout_file": "validate-long-spec-strict.json"}
+{"case": "validate-long-no-then-strict", "argv": ["openspec", "validate", "long-no-then", "--strict", "--json"], "exit": 1, "stdout_file": "validate-long-no-then-strict.json"}
+{"case": "validate-long-name-strict", "argv": ["openspec", "validate", "long-name", "--strict", "--json"], "exit": 1, "stdout_file": "validate-long-name-strict.json"}

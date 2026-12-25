@@ -12,7 +12,6 @@ from l4.specs.base import ForeignRootError
 from l4.specs.detect import require_framework, store_reference
 from l4.specs.openspec import OpenSpecCli, OpenSpecProvider
 
-RECORDED = Path(__file__).resolve().parents[2] / "fixtures" / "recorded" / "openspec" / "1.14.0"
 ARGS = ("validate", "shared-change", "--strict", "--json")
 
 
@@ -27,9 +26,9 @@ def config(repo: Path, text: str) -> Path:
     return repo
 
 
-def test_the_root_of_an_ancestor_is_refused(tmp_path: Path, fake_install):
-    """SCN-DET-08, with the reply 1.14.0 gives in a folder below another OpenSpec root: valid, and not ours."""
-    reply = json.loads((RECORDED / "root-ancestor.json").read_text())
+def test_the_root_of_an_ancestor_is_refused(tmp_path: Path, fake_install, recorded):
+    """SCN-DET-08, with the reply OpenSpec gives in a folder below another OpenSpec root: valid, and not ours."""
+    reply = recorded("root-ancestor.json")
     assert reply["root"]["source"] == "nearest" and reply["items"][0]["valid"] is True
     reply["root"]["path"] = str(tmp_path)
     with pytest.raises(ForeignRootError, match="another OpenSpec root") as err:

@@ -236,7 +236,7 @@ def test_archive_refuses_before_invoking_cli(tmp_path: Path, make_change, fake_i
 
 
 def test_archive_runs_the_gate_then_strict_validate_then_archive_yes_json_in_utc(
-    tmp_path: Path, make_change, fake_install, replay
+    tmp_path: Path, make_change, fake_install, replay, recorded
 ):
     repo, unit = archive_unit(tmp_path, make_change)
     runner = replay("validate-with-extras-strict", "archive-with-extras-yes-json")
@@ -245,7 +245,8 @@ def test_archive_runs_the_gate_then_strict_validate_then_archive_yes_json_in_utc
         ["validate", "with-extras", "--strict", "--json"], ["archive", "with-extras", "--yes", "--json"]
     ]  # fmt: skip
     assert all(c[2]["TZ"] == "UTC" and c[1] == repo.resolve() for c in runner.calls)
-    assert report.archived_as == "2026-10-03-with-extras" and report.specs_updated is True
+    dated = recorded("archive-with-extras-yes-json.json")["archive"]["archivedAs"]  # the day of the recording
+    assert report.archived_as == dated and dated.endswith("-with-extras") and report.specs_updated is True
 
 
 def test_archive_errors_carry_the_cli_code(tmp_path: Path, make_change, fake_install, replay):
