@@ -23,7 +23,7 @@ from l4.versions import parse_version
 
 PLATFORMS = ("linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64")
 UV_VERSION = "0.12.22"
-NODE_MIN = "20.19.0"
+NODE_MIN = "22.20.0"
 NODE_VERSION = "22.23.0"
 OPENSPEC_DEFAULT = OPENSPEC_VERSION
 CLAUDE_VERSION = "2.1.288"

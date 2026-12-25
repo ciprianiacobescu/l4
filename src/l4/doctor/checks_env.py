@@ -27,7 +27,7 @@ from l4.versions import parse_version, version_at_least
 
 MIN_PYTHON = (3, 11)
 MIN_GIT = (2, 34)  # SPEC 15 (the change docs still say 2.40)
-MIN_NODE = (20, 19)
+MIN_NODE = (22, 20, 0)  # what the npm package of OpenSpec 2 runs on (L4-OSP-011)
 
 _VERSION = re.compile(r"(\d+)\.(\d+)")
 
@@ -79,7 +79,7 @@ def _env_003(ctx: DoctorContext) -> CheckResult:
     node = ctx.which("node")
     if not node:
         return CheckResult("fail", f"node not found on PATH (need {_fmt(MIN_NODE)} or newer)")
-    node_version = _major_minor(ctx.run([node, "--version"]).stdout)
+    node_version = parse_version(ctx.run([node, "--version"]).stdout)
     if node_version is None or node_version < MIN_NODE:
         found = _fmt(node_version) if node_version else "unknown"
         return CheckResult("fail", f"node {found} at {node}, {_fmt(MIN_NODE)} or newer is required")

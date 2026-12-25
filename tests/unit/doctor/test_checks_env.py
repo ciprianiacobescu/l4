@@ -31,7 +31,7 @@ def test_toolchain_present_passes(make_ctx):
 
 
 def test_old_git_and_missing_openspec_fail(make_ctx):
-    ctx, _ = make_ctx(tools={"git": "git version 2.33.1", "uv": "uv 0.10.0", "node": "v22.1.0"})
+    ctx, _ = make_ctx(tools={"git": "git version 2.33.1", "uv": "uv 0.10.0", "node": "v22.20.0"})
     with_openspec_dir(ctx)
     git = env.ENV_002.run(ctx)
     assert git.status == "fail" and "2.33" in git.message and "2.34" in git.message
@@ -87,8 +87,8 @@ def test_old_node_and_wrong_openspec_version_fail(make_ctx):
     with_openspec_dir(ctx)
     install_openspec(ctx)
     result = env.ENV_003.run(ctx)
-    assert result.status == "fail" and "20.19" in result.message
-    ctx, _ = make_ctx(tools={"git": "git version 2.43.0", "uv": "u", "node": "v22.1.0", "openspec.js": "1.13.0"})
+    assert result.status == "fail" and "22.20.0" in result.message
+    ctx, _ = make_ctx(tools={"git": "git version 2.43.0", "uv": "u", "node": "v22.20.0", "openspec.js": "1.13.0"})
     with_openspec_dir(ctx)
     install_openspec(ctx)
     result = env.ENV_003.run(ctx)
@@ -102,12 +102,16 @@ def test_missing_node_fails(make_ctx):
     assert result.status == "fail" and "node" in result.message
 
 
-def test_node_version_boundary(make_ctx):
-    for version, expected in (("v20.18.9", "fail"), ("v20.19.0", "pass"), ("v21.0.0", "pass")):
+def test_scn_det_19_node_boundary_is_compared_with_all_three_parts(make_ctx):
+    cases = (("v20.19.0", "fail"), ("v22.12.0", "fail"), ("v22.19.9", "fail"), ("v22.20.0", "pass"), ("v23.0.0", "pass"))
+    for version, expected in cases:
         ctx, _ = make_ctx(tools={"git": "g", "uv": "u", "node": version, "openspec.js": "1.14.0"})
         with_openspec_dir(ctx)
         install_openspec(ctx)
-        assert env.ENV_003.run(ctx).status == expected, version
+        result = env.ENV_003.run(ctx)
+        assert result.status == expected, version
+        if expected == "fail":
+            assert version[1:] in result.message and "22.20.0 or newer" in result.message, result.message
 
 
 def test_openspec_version_probe_runs_in_the_harness_owned_environment(make_ctx):

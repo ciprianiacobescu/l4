@@ -23,7 +23,7 @@ set -uo pipefail
 RUNNER_USER=${RUNNER_USER:-gitlab-runner}
 UV_VERSION=${UV_VERSION:-0.12.22}
 PYTHON_VERSION=${PYTHON_VERSION:-3.12}
-NODE_MIN=${NODE_MIN:-20.19.0}             # OpenSpec 1.14.0 engines requirement
+NODE_MIN=${NODE_MIN:-22.20.0}             # OpenSpec 2.4.2 engines requirement
 NODE_VERSION=${NODE_VERSION:-22.23.0}     # installed user-locally only when node is missing or older than NODE_MIN
 OPENSPEC_VERSION=${OPENSPEC_VERSION:-1.14.0}
 CLAUDE_VERSION=${CLAUDE_VERSION:-2.1.288}

@@ -81,9 +81,9 @@ def test_runner_like_fixture_is_already_present(paths, env, install_fake):
 def test_too_old_tools_are_planned_with_both_versions_named(paths, env, install_fake):
     install_fake("node")
     install_fake("claude")
-    runner = FakeRunner({"node": "v20.18.0", "claude": "2.0.9 (Claude Code)"})
+    runner = FakeRunner({"node": "v22.12.0", "claude": "2.0.9 (Claude Code)"})
     actions = plan(config(), paths, env, runner, openspec_active=False)
-    assert actions["node"].status == "planned" and "found 20.18.0, need 20.19.0" in actions["node"].reason
+    assert actions["node"].status == "planned" and "found 22.12.0, need 22.20.0" in actions["node"].reason
     assert actions["claude"].status == "planned" and "found 2.0.9, need 2.1.0" in actions["claude"].reason
 
 
@@ -271,7 +271,7 @@ def test_ci_holds_only_agent_clis_to_the_exact_pin(paths, env, install_fake):
     """Node keeps its floor rule in CI (a node at least NODE_MIN is left alone): only agents are exact."""
     install_fake("node")
     actions = plan(
-        solo("codex"), paths, env, FakeRunner({"node": "v22.10.0"}), openspec_active=False, replace_present=True
+        solo("codex"), paths, env, FakeRunner({"node": "v22.20.0"}), openspec_active=False, replace_present=True
     )
     assert actions["node"].status == "already present"
 
