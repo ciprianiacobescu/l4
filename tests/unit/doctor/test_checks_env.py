@@ -103,7 +103,13 @@ def test_missing_node_fails(make_ctx):
 
 
 def test_scn_det_19_node_boundary_is_compared_with_all_three_parts(make_ctx):
-    cases = (("v20.19.0", "fail"), ("v22.12.0", "fail"), ("v22.19.9", "fail"), ("v22.20.0", "pass"), ("v23.0.0", "pass"))
+    cases = (
+        ("v20.19.0", "fail"),
+        ("v22.12.0", "fail"),
+        ("v22.19.9", "fail"),
+        ("v22.20.0", "pass"),
+        ("v23.0.0", "pass"),
+    )
     for version, expected in cases:
         ctx, _ = make_ctx(tools={"git": "g", "uv": "u", "node": version, "openspec.js": "1.14.0"})
         with_openspec_dir(ctx)
