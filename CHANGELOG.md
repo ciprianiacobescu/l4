@@ -6,7 +6,7 @@ release is the tag `src-vX.Y.Z` on `amaster`; the release commit on branch `rele
 The harness is before 1.0. Each entry says what was added, what changed in behaviour and what was fixed, so a
 consumer can decide when to move its pin (`l4 upgrade --harness-ref vX.Y.Z`).
 
-## Unreleased
+## 0.4.64 (2026-12-25)
 
 ### Fixed
 - L4 now checks that OpenSpec read this repository (L4-OSP-002). The specification required the check, but only half of it was built. In a folder below another OpenSpec root, OpenSpec reads the outer root and answers "valid" for the outer change. Such a reply is now refused (exit 14), and so is a reply about a store.

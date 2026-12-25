@@ -27,5 +27,5 @@ def test_the_runbook_and_the_changelog_say_how_to_use_it() -> None:
     for text in ("spec.openspec.store", "<!-- l4:component=", "l4 store list", "l4 store import", "l4 store return",
                  "--spec", "--push"):  # fmt: skip
         assert text in section, text
-    unreleased = read("CHANGELOG.md").split("## Unreleased", 1)[1].split("\n## ", 1)[0]
+    unreleased = read("CHANGELOG.md").split("## 0.4.64 (", 1)[1].split("\n## ", 1)[0]
     assert "l4 store import" in unreleased and "spec.openspec.store" in unreleased
