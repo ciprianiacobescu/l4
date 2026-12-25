@@ -78,7 +78,9 @@ class Recorder:
             sys.exit(done.stderr)
         self.version = done.stdout.strip()
         self.out = ROOT / "tests" / "fixtures" / "recorded" / "openspec" / self.version
-        self.out.mkdir(parents=True, exist_ok=True)
+        if self.out.exists():  # the recordings of 1.14.0 have cases this script does not make
+            sys.exit(f"{self.out} exists: move it away to record {self.version} again")
+        self.out.mkdir(parents=True)
         self.index: list[str] = []
 
     def repo(self, name: str) -> Path:
