@@ -5,7 +5,7 @@ import os
 import re
 import shutil
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +48,13 @@ from l4.specs.markers import MAX_TASKS_BYTES, split_lines, write_marker
 CLI_TIMEOUT_SECONDS = 60.0
 CHANGE_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")  # OpenSpec's own kebab-case rule
 ARCHIVE_REFUSAL = "Archive would refuse this delta:"  # an INFO that L4-OSP-006 turns into an error
+# L4-OSP-010: OpenSpec's whole warning about a long requirement, alone or after a delta's `ADDED "<name>": `. Matched
+# to both ends: a requirement name is text of the unit. A changed sentence fails units again.
+LENGTH_WARNING = re.compile(
+    r'(?:(?:ADDED|MODIFIED) ".*": )?Requirement text is very long \(>\d+ characters\)\. Move examples and edge cases '
+    r"into scenarios, or split it into separate requirements that each state one behavior\.",
+    re.DOTALL,
+)
 
 # OpenSpec 1.14.0 task grammar, an exact port (spikes/04): JavaScript's \s includes U+FEFF and U+00A0, `.` stops at
 # \n \r U+2028 U+2029, digits are ASCII, and JavaScript's trim strips the same whitespace class.
@@ -430,7 +437,13 @@ class OpenSpecProvider:
         if item is None:
             raise OpenSpecCommandError(f"`openspec {' '.join(args)}` returned no result for {unit.name}")
         issues = tuple(_issue(raw) for raw in item.get("issues") or [])
-        return ValidationReport(bool(item.get("valid")) and not any(i.level == "ERROR" for i in issues), issues)
+        waived = 0
+        if strict:  # without it a warning fails nothing, so there is nothing to waive
+            kept = tuple(_waive_length(i) for i in issues)
+            waived, issues = sum(a != b for a, b in zip(issues, kept, strict=True)), kept
+        levels = {i.level for i in issues}
+        valid = bool(item.get("valid")) or (waived > 0 and "WARNING" not in levels)  # invalid for the length only
+        return ValidationReport(valid and "ERROR" not in levels, issues)
 
 
 MAX_PURPOSE_BYTES = 256 * 1024
@@ -529,6 +542,12 @@ def _issue(raw: Mapping[str, Any]) -> ValidationIssue:
         level = "ERROR"
     line = raw.get("line")
     return ValidationIssue(level, str(raw.get("path", "")), message, line if isinstance(line, int) else None)  # type: ignore[arg-type]
+
+
+def _waive_length(issue: ValidationIssue) -> ValidationIssue:
+    if issue.level == "WARNING" and LENGTH_WARNING.fullmatch(issue.message):
+        return replace(issue, level="INFO")
+    return issue
 
 
 def intake_hint(message: str, target: str) -> str:
