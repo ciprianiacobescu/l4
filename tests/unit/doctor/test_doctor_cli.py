@@ -11,7 +11,7 @@ from l4.config.defaults import openspec_entrypoint
 
 FAKE_NODE = """#!/bin/sh
 case "$*" in
-  *openspec.js*) echo 1.14.0 ;;
+  *openspec.js*) echo 2.4.2 ;;
   *) echo v22.22.0 ;;
 esac
 """

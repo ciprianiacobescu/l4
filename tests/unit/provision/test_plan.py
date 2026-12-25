@@ -38,7 +38,7 @@ def test_only_needed_tools_are_planned(paths, env):
     assert "download" in actions["node"].commands[0] and "linux-x64" in actions["node"].commands[0]
     assert (
         "--prefix" in actions["openspec"].commands[0]
-        and "@fission-ai/openspec@1.14.0" in actions["openspec"].commands[0]
+        and "@fission-ai/openspec@2.4.2" in actions["openspec"].commands[0]
     )
     assert actions["claude"].commands[0].endswith("| bash -s 2.1.288")
     no_spec = plan(config(), paths, env, FakeRunner(), openspec_active=False)
@@ -67,7 +67,7 @@ def test_runner_like_fixture_is_already_present(paths, env, install_fake):
         {
             "uv": "uv 0.12.22",
             "node": "v22.23.0",
-            "openspec": "1.14.0",
+            "openspec": "2.4.2",
             "claude": "2.1.288 (Claude Code)",
             "codex": "codex-cli 0.160.0",
         }

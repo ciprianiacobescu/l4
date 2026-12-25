@@ -56,8 +56,9 @@ LENGTH_WARNING = re.compile(
     re.DOTALL,
 )
 
-# OpenSpec 1.14.0 task grammar, an exact port (spikes/04): JavaScript's \s includes U+FEFF and U+00A0, `.` stops at
-# \n \r U+2028 U+2029, digits are ASCII, and JavaScript's trim strips the same whitespace class.
+# OpenSpec 1.14.0 task grammar, an exact port (spikes/04; 2.4.2 counts the same lines): JavaScript's \s includes
+# U+FEFF and U+00A0, `.` stops at \n \r U+2028 U+2029, digits are ASCII, and JavaScript's trim strips the same
+# whitespace class.
 _JS_WS = "\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 _JS_TRIM = _JS_WS.replace("\u2000-\u200a", "".join(chr(c) for c in range(0x2000, 0x200B)))
 _S = f"[{_JS_WS}]"

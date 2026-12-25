@@ -39,7 +39,7 @@ Kiro authors: see `kiro.md`.
 Before the push, run:
 
 ```sh
-openspec validate <change> --strict   # or --all --strict; or: npx --yes @fission-ai/openspec@1.14.0 validate --all --strict
+openspec validate <change> --strict   # or --all --strict; or: npx --yes @fission-ai/openspec@2.4.2 validate --all --strict
 python3 <skill dir>/scripts/validate_plan.py
 ```
 

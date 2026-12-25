@@ -89,14 +89,14 @@ def test_offline_makes_failed_actions_that_name_the_host_and_the_manual_command(
 def test_openspec_is_installed_with_the_harness_npm_into_the_one_prefix(paths, env, install_fake):
     for tool in ("uv", "node", "npm"):
         install_fake(tool)
-    runner = InstallRunner(paths, env, {"uv": "uv 0.12.22", "node": "v22.23.0", "openspec": "1.14.0"})
+    runner = InstallRunner(paths, env, {"uv": "uv 0.12.22", "node": "v22.23.0", "openspec": "2.4.2"})
     fetcher = FakeFetcher()
     actions = install(cfg({}), paths, env, runner, fetcher, openspec=True)
     assert actions["openspec"].status == "applied"
     [npm] = [c for c in runner.calls if len(c) > 1 and c[1] == "install"]
     assert npm == (
         str(paths.local_bin / "npm"), "install", "--prefix", str(paths.npm_prefix), "--no-fund", "--no-audit",
-        "--save-exact", "@fission-ai/openspec@1.14.0",
+        "--save-exact", "@fission-ai/openspec@2.4.2",
     )  # fmt: skip
     assert runner.cwds[runner.calls.index(npm)] == paths.npm_prefix
     assert fetcher.calls == [] and all("npx" not in part for c in runner.calls for part in c)
@@ -185,7 +185,7 @@ def test_second_run_is_a_noop_offline(paths, env, install_fake, tmp_path):
     entry = Path(env["L4_HOME"]) / "npm" / "node_modules" / "@fission-ai" / "openspec" / "bin" / "openspec.js"
     entry.parent.mkdir(parents=True)
     entry.write_text("// fake")
-    versions = {"uv": "uv 0.12.22", "node": "v22.23.0", "openspec": "1.14.0", "claude": "2.1.288"}
+    versions = {"uv": "uv 0.12.22", "node": "v22.23.0", "openspec": "2.4.2", "claude": "2.1.288"}
     runner = InstallRunner(paths, env, versions)
     fetcher = FakeFetcher(offline=True)
     config = cfg({"impl": {"adapter": "claude-code"}})

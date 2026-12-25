@@ -757,7 +757,7 @@ spec:
   allow_branch_specs: false        # accept specs pushed straight to an l4/ branch (fast path) — L4-CFG-004
   openspec:
     package: "@fission-ai/openspec" # installed into the harness-owned prefix $L4_CACHE/tools/openspec-<version> (L4-OSP-001)
-    version: "1.14.0"
+    version: "2.4.2"
     root: openspec
     store: null                    # one shared OpenSpec store for `l4 store` (L4-STO-001); null: none
     # store:

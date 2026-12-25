@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from l4.config.schema import L4Config
 
 OPENSPEC_PACKAGE = "@fission-ai/openspec"
-OPENSPEC_VERSION = "1.14.0"
+OPENSPEC_VERSION = "2.4.2"
 
 # Starting gates of the System-One decisions (docs/eval-framework.md 6.3). [G] guesses from one toy project, about
 # one sample per cell: calibrate per project (SC-16) before trusting them.

@@ -34,7 +34,7 @@ def make_ctx(tmp_path: Path) -> Callable[..., tuple[DoctorContext, FakeTools]]:
         fake = FakeTools(
             tools
             if tools is not None
-            else {"git": "git version 2.43.0", "uv": "uv 0.10.0", "node": "v22.20.0", "openspec.js": "1.14.0"}
+            else {"git": "git version 2.43.0", "uv": "uv 0.10.0", "node": "v22.20.0", "openspec.js": "2.4.2"}
         )
         repo = tmp_path / "repo"
         repo.mkdir(exist_ok=True)

@@ -83,7 +83,7 @@ def test_openspec_root_follows_config(make_ctx):
 
 
 def test_old_node_and_wrong_openspec_version_fail(make_ctx):
-    ctx, _ = make_ctx(tools={"git": "git version 2.43.0", "uv": "u", "node": "v18.20.0", "openspec.js": "1.14.0"})
+    ctx, _ = make_ctx(tools={"git": "git version 2.43.0", "uv": "u", "node": "v18.20.0", "openspec.js": "2.4.2"})
     with_openspec_dir(ctx)
     install_openspec(ctx)
     result = env.ENV_003.run(ctx)
@@ -92,7 +92,7 @@ def test_old_node_and_wrong_openspec_version_fail(make_ctx):
     with_openspec_dir(ctx)
     install_openspec(ctx)
     result = env.ENV_003.run(ctx)
-    assert result.status == "fail" and "1.13.0" in result.message and "1.14.0" in result.message
+    assert result.status == "fail" and "1.13.0" in result.message and "2.4.2" in result.message
 
 
 def test_missing_node_fails(make_ctx):
@@ -111,7 +111,7 @@ def test_scn_det_19_node_boundary_is_compared_with_all_three_parts(make_ctx):
         ("v23.0.0", "pass"),
     )
     for version, expected in cases:
-        ctx, _ = make_ctx(tools={"git": "g", "uv": "u", "node": version, "openspec.js": "1.14.0"})
+        ctx, _ = make_ctx(tools={"git": "g", "uv": "u", "node": version, "openspec.js": "2.4.2"})
         with_openspec_dir(ctx)
         install_openspec(ctx)
         result = env.ENV_003.run(ctx)
@@ -231,3 +231,13 @@ def test_the_version_read_of_claude_and_of_every_other_binary_is_unchanged(make_
     assert claude is not None and claude["DISABLE_AUTOUPDATER"] == "1" and "DISABLE_UPDATES" not in claude
     assert "XDG_CACHE_HOME" not in claude and "COPILOT_AUTO_UPDATE" not in claude
     assert env.version_env(ctx, "codex") is None and env.version_env(ctx, "kiro-cli") is None
+
+
+def test_scn_det_19_the_default_pin_is_openspec_2_and_a_repository_may_keep_1_14_0(make_ctx):
+    assert L4Config().spec.openspec.version == "2.4.2"
+    cfg = L4Config.model_validate({"spec": {"openspec": {"version": "1.14.0"}}})
+    ctx, _ = make_ctx(cfg=cfg, tools={"git": "g", "uv": "u", "node": "v22.20.0", "openspec.js": "1.14.0"})
+    with_openspec_dir(ctx)
+    install_openspec(ctx)
+    result = env.ENV_003.run(ctx)
+    assert result.status == "pass" and "1.14.0" in result.message

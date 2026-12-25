@@ -169,7 +169,7 @@ def test_probe_pipeline_changes_nothing_and_provisions(gl):
 
     first, second = json.loads(files["fix1.out"])["fixes"], json.loads(files["fix2.out"])["fixes"]
     openspec = [a for a in first if a["tool"].startswith("openspec")]
-    assert openspec and all(a["status"] == "applied" and "1.14.0" in a["message"] for a in openspec), openspec
+    assert openspec and all(a["status"] == "applied" and "2.4.2" in a["message"] for a in openspec), openspec
     present = {a["tool"] for a in first if a["status"] == "already present"}
     assert {"uv", "claude", "codex"} <= present, present
     assert second and all(a["status"] == "already present" for a in second), second  # no action, so no download
