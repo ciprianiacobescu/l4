@@ -44,8 +44,8 @@ user with passwordless sudo.
 | PRQ-04 | `bwrap --unshare-all … true` works as the runner user | Unprivileged user namespaces must be allowed (`kernel.unprivileged_userns_clone=1`, AppArmor userns restriction off). | none (report only — a sysctl change is a host-policy decision) |
 | PRQ-05 | uv `0.12.22` in `~/.local/bin` | Runs the harness (`uvx --from git+…@<sha> l4`). Ubuntu's `~/.profile` adds `~/.local/bin` to PATH for login shells, i.e. for jobs. | official installer `https://astral.sh/uv/0.12.22/install.sh` with `UV_NO_MODIFY_PATH=1` |
 | PRQ-06 | a uv-managed CPython 3.12 | Ubuntu 22.04 ships 3.10; the harness needs ≥ 3.11. | `uv python install 3.12` (run from `~`: uv reads `uv.toml` from the cwd) |
-| PRQ-07 | Node ≥ 20.19 | OpenSpec 1.14.0's engines requirement; npm-distributed CLIs. | only if missing/old: pinned Node 22 tarball under `~/.local/share/l4/node` |
-| PRQ-08 | OpenSpec `1.14.0` in the harness-owned prefix `~/.local/share/l4/npm` | The harness never runs `npx` inside a target repo (a planted `node_modules/.bin/openspec` would execute — reproduced during design). | `npm install --prefix ~/.local/share/l4/npm @fission-ai/openspec@1.14.0` |
+| PRQ-07 | Node ≥ 22.20.0 | OpenSpec 2.4.2's engines requirement; npm-distributed CLIs. | only if missing/old: pinned Node 22 tarball under `~/.local/share/l4/node` |
+| PRQ-08 | OpenSpec `2.4.2` in the harness-owned prefix `~/.local/share/l4/npm` | The harness never runs `npx` inside a target repo (a planted `node_modules/.bin/openspec` would execute — reproduced during design). | `npm install --prefix ~/.local/share/l4/npm @fission-ai/openspec@2.4.2` |
 | PRQ-09 | Claude Code `2.1.288` | Implementer / judge adapter `claude-code`. | official installer `https://claude.ai/install.sh` with the version argument |
 | PRQ-10 | Codex CLI `0.160.0` | Adapter `codex`; also its zero-cost quota probe (`codex app-server`). | `npm install` into the harness prefix, linked to `~/.local/bin/codex` |
 | PRQ-11 | OpenCode ≥ `1.18.34` | Adapter `opencode`. An existing system install is kept when new enough. | `npm install opencode-ai@1.18.34` into the harness prefix, linked |

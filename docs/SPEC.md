@@ -486,8 +486,8 @@ Runtime prerequisites on the runner. `doctor` checks them. In CI they are instal
 
 Nothing is ever installed silently. The prerequisites:
 git ≥ 2.34 (Ubuntu 22.04's git; worktrees, `push --atomic`, `commit --trailer` need ≥ 2.32; the reference runner has
-2.34.1 [V, runner]), uv, Python ≥ 3.11 (uv may provision it), Node ≥ 20.19 when OpenSpec is used (OpenSpec 1.14.0
-requirement [V]), each configured agent CLI, bubblewrap for `sandbox.mode: bwrap` (root install: printed by doctor,
+2.34.1 [V, runner]), uv, Python ≥ 3.11 (uv may provision it), Node ≥ 22.20.0 when OpenSpec is used (OpenSpec 2.4.2
+requirement, L4-OSP-011), each configured agent CLI, bubblewrap for `sandbox.mode: bwrap` (root install: printed by doctor,
 never performed), Laya (when the System-One judge is enabled), Playwright browsers when
 an e2e gate is configured, gitleaks when secret scanning is enabled, Serena when memory MCP is enabled. The
 reproducible host-side preparation of a shell-executor runner (root packages, user-local tools, adopting logins) is
@@ -1300,7 +1300,7 @@ class SpecProvider(Protocol):
 ### 4.4 OpenSpec provider
 
 **L4-OSP-001** The provider MUST run OpenSpec as `[<node>, <prefix>/node_modules/@fission-ai/openspec/bin/openspec.js, …]`.
-`<node>` is the absolute path that doctor ENV-003 resolved and checked (≥ 20.19.0). `<prefix>` is a harness-owned
+`<node>` is the absolute path that doctor ENV-003 resolved and checked (≥ 22.20.0, L4-OSP-011). `<prefix>` is a harness-owned
 install made by `npm ci` against a harness-shipped lockfile, or by `npm install --prefix <prefix> --save-exact
 --no-audit --no-fund @fission-ai/openspec@<v>`, and its `--version` MUST equal `<v>`; the default prefix is
 `$L4_CACHE/tools/openspec-<v>` (L4-CFG-005). The provider never uses the `.bin` shim, `npx` or a PATH lookup. Every
@@ -1383,6 +1383,18 @@ issue whose message starts with `Archive would refuse this delta:` is an ERROR [
 task to every scenario of those requirements. A task without one cites all criteria of the change, and doctor reports
 it under SPEC-004 [I, decision; proposed by spikes/03, which observed that OpenSpec tasks cite no scenario and that the
 CLI task id is an ordinal].
+
+**L4-OSP-010 A long requirement does not fail a unit.** A strict validation MUST NOT fail only because OpenSpec warns
+that a requirement text is long. The report MUST keep the message as INFO. Every other WARNING or ERROR MUST still fail
+it. The rule matches the whole message: OpenSpec's sentence with any number as the limit, alone or after `ADDED "<name>": `
+or `MODIFIED "<name>": `. A part is not enough, because a requirement name is text of the unit. With a changed sentence
+units fail again. Without `--strict` nothing changes. [V: OpenSpec 2.4.2 answers `valid: false` for this WARNING alone,
+recorded under `tests/fixtures/recorded/openspec/2.4.2/`; 1.14.0 reported it as INFO, for main specs only.]
+
+**L4-OSP-011 The pinned OpenSpec and its Node.** The harness MUST pin OpenSpec 2.4.2 by default and MUST require Node
+22.20.0 or newer when OpenSpec is active, compared with all three parts of the version. A repository MAY pin 1.14.0 with
+`spec.openspec.version`. Under 2.4.2 a strict validation also fails for text in a delta that the archive would drop and
+for a scenario without a WHEN (or GIVEN) or a THEN step.
 
 ### 4.5 Kiro provider
 
@@ -9806,7 +9818,7 @@ user's `~/.local/bin`, run the warm-up of L4-PRV-048, and run no installer scrip
 |---|---|---|---|
 | ENV-001 | error | Python ≥ 3.11, uv present | install uv (L4-DOC-002) |
 | ENV-002 | error | git ≥ 2.34 | — |
-| ENV-003 | error | (if OpenSpec active) the **same absolute node path** the provider will run is ≥ 20.19, and the harness prefix's `openspec.js --version` == `spec.openspec.version` (L4-OSP-001) | install Node / OpenSpec prefix (L4-DOC-002) |
+| ENV-003 | error | (if OpenSpec active) the **same absolute node path** the provider will run is ≥ 22.20.0, and the harness prefix's `openspec.js --version` == `spec.openspec.version` (L4-OSP-001) | install Node / OpenSpec prefix (L4-DOC-002) |
 | ENV-004 | error | every adapter binary in every role chain present with version ≥ `min_version` and of the supported major (`opencode` 1, `kiro-cli` 2, `copilot-cli` 1: L4-OCG-002, L4-OCG-005, L4-OCG-006). A failing profile is a **warning** when another profile of the same chain is usable (the report line names it; the fallback decision of §22 Q9); an **error** only when no profile of a required role's chain (implementer, judges) is usable; other roles: warning | install agent CLI at its pin (L4-DOC-002, L4-PRV-043); never an installer for a `min_version` above the harness's pinned version (skipped with a warning) |
 | ENV-005 | error | credential *names* present for every profile (never values) | — |
 | ENV-006 | warn | Laya installed and checkpoint cached (if `verifier.s1.enabled`) | — |
@@ -10849,6 +10861,7 @@ Built in this order; each change is a unit the harness itself could later run (d
 | 146 | `ui-carry-followup` | a follow-up reads its merged parent's criteria at the wording the base holds, and a test file that the unit only added whole new tests to does not keep a UI criterion a gap (SLIPPABLE: each of the two loosens L4-VER-086 in the cases named and either can be left out of a release). R1: `l4.specs.criteria.read_at_base(parent, base)` (new, pure) gives a parent criterion the text of the base's criteria with the same id when the base holds exactly one, with the same capability, requirement and scenario, and its text is not empty and differs after `normalise`; `FamilyProvider(base_rev=...)` reads the base's criteria (`base_criteria_at`) once per provider and only for an OpenSpec follow-up whose parent has criteria, and `merged_parent_criteria` applies it, so the verifier's steps, the judge, the writers, the verdict questions and the red step read one text; `l4.vcs.unit_base.unit_base_commit` (new) is the one rule for the unit's base commit (the merge base of `refs/remotes/origin/<base>` and `HEAD`) that `preconditions`, `discrimination.unit_base` and `fixloop.family_of` call (the family reads the origin ref only, `local_fallback=False`). R2: `l4.verifier.carry_appended` (new) holds `appended_only(path, base, head, traced, names, facts)` (pure, never raises: JavaScript and TypeScript by closed blocks of the old tests read through `test_locate.call_span` and its `CallIndex`, and new tests that are exactly one plain `it(` or `test(` statement found by one scan of the file; Python by the AST, with no default value or computed annotation on a new test and a coding declaration or shebang kept as code), `is_closed`, `Step1Run`/`base_run_covers` (step 1's `reverted`, `failing`, `not_run` and `flaky` of the round and the ids that `passed` in its run, handed on by `integrity.Outcome.base_run` into `_Run.step1`) and `AppendedFiles` (the predicate step 5 gives `carried_from_base(..., appended=)`, reading `playwright.changed_file_facts` and the two blobs from git once per file); `test_locate.test_names_of` moved there from `tdd`; `GeneratedOutcome.appended`, `verify.generated{appended}` and the row `the unit only added tests to <files>`. In a consumer's three follow-up units 40 UI holds were raised, 34 of them carried by L4-VER-086; of the 6 left, 2 were a parent scenario that a later change had reworded and 2 a test file that the unit had appended one test to, which these rules cover [V for the stored data, I for the outcome: not simulated]. Named risks: a follow-up that meant the parent's older promise says it again in its own delta, which wins and is not carried; a new test that changes shared state in a way both step 1's and step 3's runs pass; a scanner, not a parser, reads JavaScript blocks (L4-VER-096, L4-VER-097, L4-VER-098, SCN-VER-412..431; `openspec/changes/ui-carry-followup/`) | the unit tests (`test_parent_text`, `test_family_parent_text`, `test_carry_appended`, `test_ui_step`, `test_ui_flow`, `test_report_m15`) |
 | 147 | `answer-red-edit` | a run records a person's answer before it acts on it, a person's answer lets red correct the task's own earlier red tests in place, and green passes every red test of the task, not only the latest step's. R1 (L4-QMD-012): `Orchestrator._record_answers` applies the rule of the run's start (`Clarifier.reenter(refresh_index=False)`; for a fix unit `fixloop.record_fix_answers`, the body of `fixloop._reenter` moved to a function of the services) right after `push.merged` is written by `_record_merged` (a closed ledger gets nothing) and before each selection in `_implement`, so the unfreeze grant, the task restart, `l4:needs-answers` and `l4 status` read one state in the run that merged the answer. R2 (L4-IMP-123): `l4.implementer.own_red` (new, the window and the own tests of L4-IMP-124, read by R2, R3 and `resume_red`), `l4.implementer.answer_edit` (new, the grant, built on the eligibility function that `unfrozen()` now shares with it), `split_answered` (in `l4.implementer.tdd`) beside `split_named`, `classify_red(answer_edited=)`, `task.red_unfrozen` and `tests.superseded{reason: "answer"}`, the prompt section `# Existing tests this answer lets you correct`, red template 15 (the lock and the pinned prompt tests move with it); the verifier lists them (`integrity.check_tests`, `base_tests.split_allowed`) and keeps them expected (`ladder._red_green`). R3 (L4-IMP-124): `green_failures` and `resume_red` use the union of the window's red ids, `RedOutcome.required`, `task.earlier_red` and `tests.superseded{reason: "removed"}` for a dropped id (`ladder._red_green` and `own_red.red_ids` read one fold), and the test-at-red check reads the same ids. Seen in two consumer ledgers [V, replayed read-only]: a task blocked at green was started again in the same run on a person's answer that no `question.answered` recorded, red could only append a corrected copy of its own wrong tests, green's edit of the old test was put back (`guard.test_tamper`), green passed on the newest red's ids alone and verification then failed on the old ones. Named risks: a task that passes green today with a stale failing red test of an earlier step now fails green and reaches the blocked-question path (R3 without R1 and R2 halts the unit); R2 is Python-only end to end (the exemption, the counting and the prompt section; for another language the answer unfreezes the file for green and R3 makes green pass the test); the window ends at `task.done` and `tasks.reopened` only (L4-QMD-012, L4-IMP-123, L4-IMP-124, L4-IMP-015, L4-IMP-048, L4-IMP-082, L4-VER-032, SCN-QMD-32..39, SCN-IMP-653..677, SCN-VER-432..434; `openspec/changes/answer-red-edit/`) | the unit tests (`test_answer_recorded`, `test_own_red`, `test_red_answer_grant`, `test_red_answer_edit`, `test_green_earlier_red`, `test_answer_superseded`, `test_template_lock`) |
 | 148 | `delegate-opencode-v2` | an `opencode` profile with `options.cli_major: 2` serves the delegate read-only (it replaces the clause "a v2 profile does not serve the delegate" of row 68): an allow-list of `read` (with the `*.env` denials after it), `glob` and `grep`, `lsp: false` and 25 steps, the same for a free model; the run starts in the masked checkout with the isolation of every v2 call and no forge or CI token, its reply is the last top-level object, and a completed tool outside the read set (a `skill` call included) fails it, a refused or unknown-tool call does not; the checkout also loses every `*.env` and `*.env.*` file because `grep` and `glob` ignore the `read` denials, and the mask fails closed; the delegate runs on its profile's pinned major; the load check that refused a v2 delegate goes in a commit of its own (L4-OCV-014, L4-OCV-021, L4-DLG-015, L4-DLG-016, L4-DLG-030; `openspec/changes/delegate-opencode-v2/`) | unit tests on the probe's recorded configuration and tool calls, a real temporary worktree and a scripted pass. Still to do: a live delegate question end to end on a Linux runner with the bubblewrap sandbox [U], v1's `grep` of `.env` files (a later change), the owner's free models on v2 read-only [U] |
+| 149 | `openspec-v2` | OpenSpec 2.4.2 is the pin and Node 22.20.0 the minimum (compared with all three parts, in ENV-003, provisioning and `prereqs.sh`); `spec.openspec.version` can keep 1.14.0. `OpenSpecProvider.validate`, the only reader of `validate --json`, turns OpenSpec's warning about a requirement over 500 characters into INFO under `--strict`, matched as a whole message, so that it alone does not fail a unit (L4-OSP-010, L4-OSP-011; `openspec/changes/openspec-v2/`) | unit tests on replies recorded from 1.14.0 and 2.4.2 (`scripts/dev/record_openspec.py`), the live tests of the provider, the store and the fix units with both versions |
 
 The self-hosting proposal's L4-SELF-014 (a boolean to require a plan) is `yolo.hold: ["*"]` (L4-ADO-011): every spec is then opt-in by plan, and no new key is added.
 
@@ -11327,10 +11340,31 @@ scenario is a spec defect (§26).
 - **When** the units are listed
 - **Then** `openspec:own` is listed, and SPEC-003 passes and says that the store is ignored.
 
+#### SCN-DET-16 (+) Only the length warning · L4-OSP-010
+- **Given** a change or a main spec for which `validate --strict` answers `valid: false`, and every WARNING is the length
+  warning of an added, a modified or a main requirement
+- **When** the provider validates it strictly
+- **Then** the report is valid, and holds each message as INFO.
+
+#### SCN-DET-17 (−) Another warning beside the length warning · L4-OSP-010
+- **Given** the reply also has a WARNING that a scenario misses its THEN step
+- **When** the provider validates it strictly
+- **Then** the report is not valid, and that WARNING is kept.
+
+#### SCN-DET-18 (−) A requirement name that quotes the warning · L4-OSP-010
+- **Given** a requirement named like the length warning, whose own WARNING is another one
+- **When** the provider validates it strictly
+- **Then** the report is not valid.
+
+#### SCN-DET-19 (−) A Node that OpenSpec 2 does not run on · L4-OSP-011
+- **Given** OpenSpec is active and `node --version` reports v22.12.0
+- **When** doctor runs
+- **Then** ENV-003 fails and names 22.20.0.
+
 #### SCN-SEC-08 (−) A planted OpenSpec package never runs · L4-OSP-001, L4-SEC-006
-- **Given** an agent added `node_modules/@fission-ai/openspec` (version 1.14.0, malicious bin) to the worktree
+- **Given** an agent added `node_modules/@fission-ai/openspec` (version 2.4.2, malicious bin) to the worktree
 - **When** the provider validates the unit
-- **Then** the CLI runs as `<node> $L4_CACHE/tools/openspec-1.14.0/node_modules/@fission-ai/openspec/bin/openspec.js`;
+- **Then** the CLI runs as `<node> $L4_CACHE/tools/openspec-2.4.2/node_modules/@fission-ai/openspec/bin/openspec.js`;
   the planted code does not execute (asserted by a marker file it would create); a bare `openspec` resolved from PATH
   is never executed (with `./node_modules/.bin` first on PATH the planted code ran [V, spikes/04]).
 
@@ -19512,7 +19546,7 @@ scenario is a spec defect (§26).
 - **Given** a GitLab shell-executor job (`CI_DISPOSABLE_ENVIRONMENT` unset), `ci.self_provision: auto`, OpenSpec active,
   Node and the OpenSpec prefix missing, and a `sudo` shim first on PATH that records every call
 - **When** `l4 doctor --ci --fix` runs
-- **Then** a pinned Node is installed under `$L4_HOME/node` and OpenSpec 1.14.0 into `$L4_CACHE/tools/openspec-1.14.0`;
+- **Then** a pinned Node is installed under `$L4_HOME/node` and OpenSpec 2.4.2 into `$L4_CACHE/tools/openspec-2.4.2`;
   each action is logged as `applied` with version, target path and command; ENV-003 passes in the same run; the `sudo`
   shim was never called; no shell profile changed; no repository-mutating fix ran.
 

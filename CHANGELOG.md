@@ -8,6 +8,11 @@ consumer can decide when to move its pin (`l4 upgrade --harness-ref vX.Y.Z`).
 
 ## 0.4.64 (2026-12-25)
 
+### Changed
+- L4 pins OpenSpec 2.4.2 (it was 1.14.0), and needs Node 22.20.0 or newer when OpenSpec is used (it was 20.19). The doctor (ENV-003), provisioning and `scripts/runner/prereqs.sh` compare all three parts of the version (L4-OSP-011).
+- OpenSpec's warning that a requirement text is over 500 characters no longer fails a strict validation: L4 reports it as INFO, as 1.14.0 did for main specs. It must be the whole message, so every other strict warning still fails, and a changed sentence in a later OpenSpec would fail units again (L4-OSP-010).
+- **Upgrade:** two rules of the newer OpenSpec do fail a unit: text in a delta that the archive would drop (for example a MODIFIED requirement that leaves out a scenario the spec still has), and a scenario without a WHEN (or GIVEN) or a THEN step. Check the open changes with `validate <change> --strict` of 2.4.2 before the upgrade. To stay on 1.14.0, set `spec.openspec.version: "1.14.0"`; the Node minimum is 22.20.0 either way. A self-hosted runner with an older Node, or with OpenSpec 1.14.0 installed, needs `l4 doctor --ci --fix` or `scripts/runner/prereqs.sh`.
+
 ### Fixed
 - L4 now checks that OpenSpec read this repository (L4-OSP-002). The specification required the check, but only half of it was built. In a folder below another OpenSpec root, OpenSpec reads the outer root and answers "valid" for the outer change. Such a reply is now refused (exit 14), and so is a reply about a store.
 - A repository that keeps all its specs and changes in an OpenSpec store (`store:` in `openspec/config.yaml`, with no `openspec/specs/` or `openspec/changes/`) is refused by name. It used to look like a repository with no work.

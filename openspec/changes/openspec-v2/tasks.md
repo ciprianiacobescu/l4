@@ -14,4 +14,4 @@
 
 ## 3. Documents
 
-- [ ] 3.1 `docs/SPEC.md` (L4-OSP-001, L4-OSP-010, scenarios, ENV-003, versions), `docs/runner/README.md` and `CHANGELOG.md` with the upgrade note.
+- [x] 3.1 `docs/SPEC.md` (L4-OSP-001, L4-OSP-010, scenarios, ENV-003, versions), `docs/runner/README.md` and `CHANGELOG.md` with the upgrade note.
