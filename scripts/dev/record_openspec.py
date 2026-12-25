@@ -15,12 +15,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from l4.config.defaults import openspec_entrypoint, openspec_env, resolve_executable  # noqa: E402
-from l4.proc import run_process  # noqa: E402
 from tests.unit.specs.conftest import FAREWELL_DELTA, FAREWELL_TASKS, GRAMMAR_LINES, GREETING_DELTA  # noqa: E402
 
+from l4.config.defaults import openspec_entrypoint, openspec_env, resolve_executable  # noqa: E402
+from l4.proc import run_process  # noqa: E402
+
 PURPOSE = "Greeting a named user of the command line tool, with the exact output format."
-SCENARIO = "#### Scenario: Named greeting\n- **WHEN** the user runs `greet Ada`\n- **THEN** the output is `Hello, Ada!`\n"
+SCENARIO = (
+    "#### Scenario: Named greeting\n- **WHEN** the user runs `greet Ada`\n- **THEN** the output is `Hello, Ada!`\n"
+)
 LONG = "The system SHALL greet the user. " + "It keeps the exact output format of the greeting. " * 10
 SENTENCE = (  # a requirement named like the warning about long requirements
     "Requirement text is very long (>500 characters). Move examples and edge cases into scenarios, "

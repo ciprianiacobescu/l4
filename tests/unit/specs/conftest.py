@@ -142,7 +142,10 @@ def replay(recordings: Path) -> Callable[..., ReplayRunner]:
         replies = {}
         for case in cases:
             row = index[case]
-            replies[tuple(row["argv"][1:])] = (row["exit"], (recordings / row["stdout_file"]).read_text(encoding="utf-8"))
+            replies[tuple(row["argv"][1:])] = (
+                row["exit"],
+                (recordings / row["stdout_file"]).read_text(encoding="utf-8"),
+            )
         return ReplayRunner(replies)
 
     return make
