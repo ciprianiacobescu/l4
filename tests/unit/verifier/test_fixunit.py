@@ -563,3 +563,18 @@ def test_scn_ver_318_a_base_tests_finding_task_carries_the_failure_block_of_its_
     plan = plan_fix_unit(FAMILY, failing_round(failures, found), [], ordinal=1, fix_minor=False)
     [group] = plan.groups
     assert group.failures == f"{base_id} (assertion, base-tests):\n  E   expected [ 'a -> b' ] = []"
+
+
+@pytest.mark.parametrize(
+    "text", ["WHEN a code is blank", "THEN refuse it", "refuse a blank code", "WHEN THEN", "when a then b"]
+)
+def test_a_text_without_both_steps_is_never_written_as_a_scenario(text):
+    """OpenSpec 2.4.2 `--strict` refuses a scenario without a WHEN or a THEN step: the text of a finding becomes one
+    only when it has both (`when_then`), so no delta is written for any other."""
+    gap = Finding(Severity.MAJOR, "Blank codes", "d", "judge", "C-00000001", spec_gap=True, suggested_fix=text)
+    rejected = Finding(Severity.MAJOR, "Judge says", "d [rejected]", "human", "C-00000002")
+    plan = plan_fix_unit(FAMILY, result(Verdict.FAIL, [gap, rejected]), [], ordinal=1, fix_minor=False)
+    assert plan.delta is None
+    human = [reject(rejected.id, text)]
+    plan = plan_fix_unit(FAMILY, result(Verdict.FAIL, [rejected]), human, ordinal=1, fix_minor=False)
+    assert plan.delta is None and plan.groups

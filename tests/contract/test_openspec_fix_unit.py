@@ -8,6 +8,9 @@ import pytest
 
 from l4.specs.base import DeltaRequirement, DeltaScenario, Finding, SpecDelta
 from l4.specs.openspec import OpenSpecProvider
+from l4.verifier.fixunit import plan_fix_unit
+from l4.verifier.types import FeedbackRef, HumanVerdict, Severity, Verdict, VerifyResult
+from l4.verifier.types import Finding as VerifierFinding
 
 pytestmark = pytest.mark.live
 
@@ -64,3 +67,43 @@ def test_an_added_regression_requirement_validates_strict(parent):
     report = provider.validate(fix, strict=True)
     assert report.valid, report.issues
     assert [c.requirement for c in provider.criteria(fix)] == ["Greet by name — regression 1"]
+
+
+def planned_scenarios(plan) -> list[str]:
+    return [s.text for r in plan.delta.requirements for s in r.scenarios] if plan.delta else []
+
+
+@pytest.mark.parametrize("reason", ["WHEN the name is empty", "refuse an empty name"], ids=["no-then", "prose"])
+def test_a_fix_unit_for_a_scenario_without_both_steps_validates_strict(parent, reason):
+    """The person's scenario has no WHEN or no THEN step: the plan adds no delta, and the unit passes `--strict`."""
+    _, provider, ref = parent
+    (criterion,) = provider.criteria(ref)
+    rejected = VerifierFinding(Severity.MAJOR, "Empty name", "d", "human", criterion.id)
+    result = VerifyResult(ref.id, 1, Verdict.FAIL, "b", "h")
+    result.findings = [rejected]
+    human = [HumanVerdict("Q-001", rejected.id, "reject", "human", reason, "x")]
+    plan = plan_fix_unit([criterion], result, human, ordinal=1, fix_minor=False)
+    assert plan.groups and plan.delta is None
+    fix = provider.create_fix_unit(ref, 1, plan.groups, plan.delta)
+    report = provider.validate(fix, strict=True)
+    assert report.valid, report.issues
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        FeedbackRef("FB-001", "behaviour", "Refuse", "refuse it", "a person", when="x <!-- y", then="refuse"),
+        FeedbackRef("FB-001", "config", "Greeting", "configure it", "a person", ("src/a.py:1",), env="GREETING"),
+    ],
+    ids=["behaviour", "config-without-steps"],
+)
+def test_a_follow_up_validates_strict(parent, item):
+    """A follow-up's scenarios: the person's When and Then, or the two that L4 builds for a `config` item."""
+    _, provider, ref = parent
+    result = VerifyResult(ref.id, 1, Verdict.FAIL, "b", "h")
+    result.findings = [VerifierFinding(Severity.MAJOR, f"Feedback {item.id}", item.text, "feedback", feedback=item)]
+    plan = plan_fix_unit(provider.criteria(ref), result, [], ordinal=1, fix_minor=False)
+    assert planned_scenarios(plan)
+    unit = provider.create_follow_up(ref, 1, plan.groups, plan.delta, [(item.id, "0" * 64)])
+    report = provider.validate(unit, strict=True)
+    assert report.valid, report.issues
