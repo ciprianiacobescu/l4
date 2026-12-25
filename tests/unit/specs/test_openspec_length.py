@@ -96,5 +96,7 @@ def test_scn_det_17_an_invalid_reply_without_issues_stays_invalid(tmp_path: Path
 
 
 def test_scn_det_16_without_strict_nothing_changes(tmp_path: Path, fake_install):
-    report = judge(tmp_path, fake_install, reply_of("validate-long-delta-strict"), strict=False)
-    assert not report.valid and [i.level for i in report.issues] == ["WARNING", "WARNING"]
+    reply = reply_of("validate-long-delta-nonstrict")
+    assert reply["items"][0]["valid"] is True
+    report = judge(tmp_path, fake_install, reply, strict=False)
+    assert report.valid and [i.level for i in report.issues] == ["WARNING", "WARNING"]

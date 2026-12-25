@@ -12,6 +12,7 @@
 {"case": "archive-with-extras-yes-json", "argv": ["openspec", "archive", "with-extras", "--yes", "--json"], "exit": 0, "stdout_file": "archive-with-extras-yes-json.json"}
 {"case": "archive-target-exists-yes-json", "argv": ["openspec", "archive", "with-extras", "--yes", "--json"], "exit": 1, "stdout_file": "archive-target-exists-yes-json.json"}
 {"case": "validate-long-delta-strict", "argv": ["openspec", "validate", "long-delta", "--strict", "--json"], "exit": 1, "stdout_file": "validate-long-delta-strict.json"}
+{"case": "validate-long-delta-nonstrict", "argv": ["openspec", "validate", "long-delta", "--json"], "exit": 0, "stdout_file": "validate-long-delta-nonstrict.json"}
 {"case": "validate-long-spec-strict", "argv": ["openspec", "validate", "wordy", "--strict", "--json"], "exit": 1, "stdout_file": "validate-long-spec-strict.json"}
 {"case": "validate-long-no-then-strict", "argv": ["openspec", "validate", "long-no-then", "--strict", "--json"], "exit": 1, "stdout_file": "validate-long-no-then-strict.json"}
 {"case": "validate-long-name-strict", "argv": ["openspec", "validate", "long-name", "--strict", "--json"], "exit": 1, "stdout_file": "validate-long-name-strict.json"}

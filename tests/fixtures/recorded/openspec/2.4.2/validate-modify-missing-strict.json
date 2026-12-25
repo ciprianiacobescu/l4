@@ -11,7 +11,7 @@
           "message": "Archive would refuse this delta: greeting MODIFIED failed for header \"### Requirement: Greet in Klingon\" - not found"
         }
       ],
-      "durationMs": 15
+      "durationMs": 16
     }
   ],
   "summary": {

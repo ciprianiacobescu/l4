@@ -11,7 +11,7 @@
           "message": "ADDED \"Requirement text is very long (>500 characters). Move examples and edge cases into scenarios, or split it into separate requirements that each state one behavior.\" should contain SHALL or MUST (RFC 2119 best practice for English specs)"
         }
       ],
-      "durationMs": 16
+      "durationMs": 15
     }
   ],
   "summary": {

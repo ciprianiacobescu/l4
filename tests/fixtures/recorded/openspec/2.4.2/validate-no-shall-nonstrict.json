@@ -11,7 +11,7 @@
           "message": "ADDED \"Banner line\" should contain SHALL or MUST (RFC 2119 best practice for English specs)"
         }
       ],
-      "durationMs": 16
+      "durationMs": 15
     }
   ],
   "summary": {

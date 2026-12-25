@@ -107,3 +107,18 @@ def test_a_follow_up_validates_strict(parent, item):
     unit = provider.create_follow_up(ref, 1, plan.groups, plan.delta, [(item.id, "0" * 64)])
     report = provider.validate(unit, strict=True)
     assert report.valid, report.issues
+
+
+@pytest.mark.parametrize("make", ["create_fix_unit", "create_follow_up"])
+def test_a_unit_for_a_capability_that_has_a_baseline_validates_strict(parent, make):
+    """A follow-up's parent is archived: the capability has a spec, and the delta still carries a `## Purpose`."""
+    repo, provider, ref = parent
+    baseline = repo / "openspec" / "specs" / "greeting" / "spec.md"
+    baseline.parent.mkdir(parents=True)
+    baseline.write_text(PARENT_SPEC.replace("# Spec Delta", "# greeting Specification").replace("## ADDED ", "## "))
+    scenario = DeltaScenario("Empty name", "- **WHEN** the name is empty\n- **THEN** it refuses", "F-aaaaaaaa")
+    delta = SpecDelta((DeltaRequirement("greeting", "Greet by name \u2014 regression 1", (scenario,)),))
+    items = [[("FB-001", "0" * 64)]] if make == "create_follow_up" else []
+    unit = getattr(provider, make)(ref, 1, [FINDING], delta, *items)
+    report = provider.validate(unit, strict=True)
+    assert report.valid, report.issues

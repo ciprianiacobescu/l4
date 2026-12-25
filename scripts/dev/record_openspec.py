@@ -142,6 +142,7 @@ def cases(r: Recorder) -> None:
     modified = f"\n## MODIFIED Requirements\n\n{requirement('Greet by name', LONG)}"
     change(repo, "long-delta", {"greeting": added(requirement('Say "hi" aloud', LONG)) + modified})
     r.validate("validate-long-delta-strict", repo, "long-delta")
+    r.validate("validate-long-delta-nonstrict", repo, "long-delta", strict=False)
     write(repo / "openspec" / "specs" / "wordy" / "spec.md", main_spec(requirement("Greet at length", LONG)))
     r.validate("validate-long-spec-strict", repo, "wordy")
     no_then = "#### Scenario: Silent\n- **WHEN** the user runs `greet`\n"
